@@ -190,7 +190,7 @@ export default function Game() {
       </>:<>
         <div className={s.kicker}>Итоги партии</div><h1>Кто набрал больше?</h1>
         <Leaderboard room={room}/>
-        {room.rounds.every(item=>item.mode==="match")&&!!room.matchConnections?.length&&
+        {!!room.matchConnections?.length&&
           <MatchConnections players={room.players} rounds={room.matchConnections} viewerId={id}/>}
         <Link href="/join" className={s.primary}>Новая игра</Link>
       </>}

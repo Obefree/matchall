@@ -56,7 +56,7 @@
 .roundLabel strong{font-size:clamp(1.3rem,5vw,1.8rem);color:#fff}
 .roundLabel strong span,.roundLabel>span{font-size:.875rem;color:var(--phase);font-weight:770}
 .roundProgress{display:block;width:100%;height:7px;margin-top:8px;accent-color:var(--phase)}
-.leaderboard li{display:grid;gap:7px;min-width:0}
+.leaderboard li{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:7px;min-width:0}
 .scoreLabel{display:flex;align-items:baseline;justify-content:space-between;gap:9px;overflow-wrap:anywhere}
 .scoreLabel strong{font-variant-numeric:tabular-nums}
 .scoreBar,.scoreBar span{display:block;height:6px;border-radius:20px}

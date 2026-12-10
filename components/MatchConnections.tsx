@@ -1,59 +1,87 @@
 import {useId,useMemo,useState} from "react";
 import {collectMatchPairs,connectionsFor} from "../lib/matchConnections";
-import type {MatchConnectionPlayer,MatchConnectionRound,MatchPair} from "../lib/matchConnections";
+import type {MatchConnectionPlayer,MatchConnectionRound} from "../lib/matchConnections";
 import s from "../styles/MatchConnections.module.css";
 
-type Props={players:readonly MatchConnectionPlayer[];rounds?:readonly MatchConnectionRound[];
-  pairs?:readonly MatchPair[];viewerId?:string|null};
+type Props={players:readonly MatchConnectionPlayer[];rounds:readonly MatchConnectionRound[];viewerId?:string|null};
+type CardPlayer={name:string;self?:boolean};
 const plural=new Intl.PluralRules("ru");
-const emptyRounds:readonly MatchConnectionRound[]=[];
 function matchCount(count:number){
   const suffix=plural.select(count);
   return count+" "+(suffix==="one"?"совпадение":suffix==="few"?"совпадения":"совпадений");
 }
-export function MatchConnections({players,rounds=emptyRounds,pairs,viewerId}:Props){
+function initials(name:string){
+  return name.trim().split(/\s+/u).slice(0,2).map(part=>Array.from(part)[0]??"").join("").toUpperCase()||"?";
+}
+function PlayerCard({name,self}:CardPlayer){
+  return <div className={s.node}>
+    <span className={s.monogram} aria-hidden="true">{initials(name)}</span>
+    <strong>{name}</strong>{self&&<span className={s.self}>Ты</span>}
+  </div>;
+}
+function ConnectionCard({left,right,count,tone,label,hint,note}:{left:CardPlayer;right:CardPlayer;count:number;tone:"high"|"low";label:string;hint:string;note?:string}){
+  return <article className={s.pair} data-tone={tone}>
+    <header className={s.pairTitle}>
+      <p>{hint}</p><h3>{label}</h3>
+    </header>
+    <div className={s.bridge}>
+      <PlayerCard {...left}/>
+      <div className={s.wire}>
+        <strong className={s.count}><span aria-hidden="true">{count}</span><span className={s.srOnly}>{matchCount(count)}</span></strong>
+      </div>
+      <PlayerCard {...right}/>
+    </div>
+    {note&&<p className={s.note}>{note}</p>}
+  </article>;
+}
+
+export default function MatchConnections({players,rounds,viewerId}:Props){
   const titleId=useId();
   const selectId=useId();
   const [picked,setPicked]=useState<string>();
   const names=useMemo(()=>new Map(players.map(p=>[p.id,p.name])),[players]);
-  const weights=useMemo(()=>pairs?[...pairs].sort((a,b)=>b.count-a.count):collectMatchPairs(players,rounds),[pairs,players,rounds]);
+  const weights=useMemo(()=>collectMatchPairs(players,rounds),[players,rounds]);
   const active=(picked&&names.has(picked)?picked:viewerId&&names.has(viewerId)?viewerId:players[0]?.id)??"";
   const label=(id:string)=>names.get(id)??"Игрок";
+  const card=(id:string):CardPlayer=>({name:label(id),self:id===viewerId});
   const links=connectionsFor(weights,active);
-  const bestPairs=weights[0]?.count?weights.filter(pair=>pair.count===weights[0].count):[];
-  const least=links[links.length-1]?.count;
-  const leastLinks=links.filter(link=>link.count===least);
-  const showLeast=least!==undefined&&(least===0||least<(links[0]?.count??0));
-  const graph=links.length>6&&showLeast&&links[5].count!==least?[...links.slice(0,5),leastLinks[0]]:links.slice(0,6);
+  const overall=weights[0]?.count?weights[0]:undefined;
+  const bestPairs=overall?weights.filter(pair=>pair.count===overall.count):[];
+  const highest=links[0];
+  const lowest=links[links.length-1];
+  const lowTies=lowest?links.filter(link=>link.count===lowest.count):[];
+  const highTies=highest?links.filter(link=>link.count===highest.count):[];
+  const sameAsOverall=!!overall&&!!highest&&
+    ((overall.firstId===active&&overall.secondId===highest.id)||(overall.secondId===active&&overall.firstId===highest.id));
+  const showLowest=!!lowest&&!!highest&&(lowest.count<highest.count||lowest.count===0);
+  const tieNote=(count:number)=>count>1?"Ещё с таким же результатом: "+(count-1)+".":undefined;
+
   return <section className={s.panel} aria-labelledby={titleId}>
+    <p className={s.eyebrow}>СВЯЗИ ИГРОКОВ</p>
     <h2 id={titleId}>Карта совпадений</h2>
-    <p>На карте только общие ответы из раундов на совпадения. Каждая линия показывает, сколько таких ответов у пары.</p>
-    {!weights.length?<p className={s.empty}>Пока нет игроков, которые ответили в одном и том же раунде.</p>:<>
-      {bestPairs.length>0?<div className={s.top}>
-        <h3>{bestPairs.length===1?"Больше всего совпадений":"Лидеры по совпадениям"}</h3>
-        <ul>{bestPairs.slice(0,3).map(pair=><li key={JSON.stringify([pair.firstId,pair.secondId])}>
-          <span>{label(pair.firstId)} и {label(pair.secondId)}</span><strong>{matchCount(pair.count)}</strong>
-        </li>)}</ul>
-        {bestPairs.length>3&&<p>Пар с таким же результатом: ещё {bestPairs.length-3}.</p>}
-      </div>:<p className={s.empty}>В этих раундах общих ответов не было.</p>}
+    <p className={s.intro}>Число на линии — сколько общих ответов дала пара в раундах на совпадения.</p>
+    {!weights.length?<p className={s.empty}>Пока никто не ответил в одном раунде с другим игроком.</p>:<>
+      {overall?<ConnectionCard left={card(overall.firstId)} right={card(overall.secondId)} count={overall.count}
+        tone="high" hint="Больше всего совпадений в комнате" label={bestPairs.length>1?"Соулмейты · ничья":"Соулмейты партии"} note={tieNote(bestPairs.length)}/>:
+        <p className={s.empty}>Пока ни одного общего ответа.</p>}
       <label className={s.select} htmlFor={selectId}>Показать связи игрока
         <select id={selectId} value={active} onChange={event=>setPicked(event.target.value)}>
           {players.map(p=><option key={p.id} value={p.id}>{p.name}{p.id===viewerId?" (ты)":""}</option>)}
         </select>
       </label>
-      {links.length?<div className={s.network} key={active}>
-        <b className={s.central}>{label(active)}{active===viewerId?" (ты)":""}</b>
-        <ul className={s.graph} aria-label="Совпадения по игрокам">{graph.map(({id,count})=><li key={id}>
-          <span className={s.edge} data-empty={count===0}><b><span aria-hidden="true">{count}</span><span className={s.srOnly}>{matchCount(count)}</span></b></span>
-          <span className={s.partner}>{label(id)}</span>
-        </li>)}</ul>
-        {active===viewerId&&showLeast&&<p className={s.suggestion}>Повод познакомиться ближе: {leastLinks.slice(0,3).map(link=>label(link.id)).join(", ")}{leastLinks.length>3?` и ещё ${leastLinks.length-3}`:""} ({matchCount(least)}).</p>}
-        {links.length>graph.length&&<details className={s.more}><summary>Все связи ({links.length})</summary>
+      {highest?<div className={s.personal} key={active}>
+        {highest.count>0&&!sameAsOverall&&<ConnectionCard left={card(active)} right={card(highest.id)} count={highest.count} tone="high"
+          hint="Больше всего у этого игрока" label="На одной волне" note={tieNote(highTies.length)}/>}
+        {showLowest&&<ConnectionCard left={card(active)} right={card(lowTies[0].id)} count={lowTies[0].count}
+          tone="low" hint="Меньше всего у этого игрока" label="Повод познакомиться ближе" note={tieNote(lowTies.length)}/>}
+        {!showLowest&&links.length>1&&<p className={s.equal}>По всем показанным связям одинаковое число совпадений.</p>}
+        {links.length>1&&<details className={s.more}><summary>Все связи игрока ({links.length})</summary>
           <ul>{links.map(({id,count})=><li key={id}><span>{label(id)}</span><strong>{matchCount(count)}</strong></li>)}</ul>
         </details>}
-      </div>:<p className={s.empty} key={active}>Этот игрок пока ни с кем не ответил в одном и том же раунде.</p>}
+      </div>:<p className={s.empty} key={active}>Этот игрок пока ни с кем не ответил в одном раунде.</p>}
+        {bestPairs.length>1&&<details className={s.more}><summary>Все пары с максимумом ({bestPairs.length})</summary>
+          <ul>{bestPairs.map(pair=><li key={JSON.stringify([pair.firstId,pair.secondId])}><span>{label(pair.firstId)} и {label(pair.secondId)}</span><strong>{matchCount(pair.count)}</strong></li>)}</ul>
+        </details>}
     </>}
   </section>;
 }
-export default MatchConnections;
-
