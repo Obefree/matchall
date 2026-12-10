@@ -34,5 +34,6 @@ export async function enterRoom(code:string,player:Player,create:boolean){
 }
 export async function actInRoom(code:string,action:Action){
   if(action.type==="join")throw new Error("Сначала войди в комнату.");
-  await request(code,action.id,action);
+  const result=await request(code,action.id,action);
+  return result.room as Room|undefined;
 }

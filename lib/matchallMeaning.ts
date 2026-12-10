@@ -101,8 +101,43 @@ export function surface(value:string){
  return value.normalize("NFKD").toLowerCase().replace(/(\p{Script=Latin})\p{M}+/gu,"$1").replace(/\u0301/gu,"")
   .normalize("NFC").replace(/ё/g,"е").replace(/[‘’']/gu," ").replace(/[^\p{L}\p{N}\p{M}]+/gu," ").trim().replace(/\s+/gu," ");
 }
+const allWords=new Set("все|вся|весь|всех|любая|любой|любое|любые|каждая|каждый|каждое|каждые|всякий|всякая|без исключения|абсолютно все|какой угодно|какая угодно|какое угодно|все подряд|все до одного|all|any|every|all of them|any of them|every one".split("|"));
+const monthOrdinals=[
+ "первый|первого|первым","второй|второго|вторым","третий|третьего|третьим","четвертый|четвертого|четвертым",
+ "пятый|пятого|пятым","шестой|шестого|шестым","седьмой|седьмого|седьмым","восьмой|восьмого|восьмым",
+ "девятый|девятого|девятым","десятый|десятого|десятым","одиннадцатый|одиннадцатого|одиннадцатым","двенадцатый|двенадцатого|двенадцатым"
+];
+const months=GROUPS.find(([p])=>p.test("месяц"))![1].map(s=>s.split("|").map(surface));
+function monthNumber(key:string) {
+ const cleaned=key.replace(/^(?:месяц|month) /u,"")
+   .replace(/ (?:месяц|месяца|месяце|по счету|month)(?: года| of the year)?$/u,"");
+ const ordinal=cleaned.match(/^(0?[1-9]|1[0-2])(?: ?(?:й|ый|ой|ий|е|го|йго|st|nd|rd|th))?$/u);
+ if(ordinal)return Number(ordinal[1])-1;
+ const exact=months.findIndex((list,i)=>list.includes(cleaned)||monthOrdinals[i].split("|").includes(cleaned));
+ if(exact>=0)return exact;
+ if(!/^\p{L}{4,12}$/u.test(cleaned))return -1;
+ const candidates=months.map((items,index)=>({index,d:Math.min(...items.filter(x=>x.length>=4).map(x=>distance(cleaned,x)))}));
+ candidates.sort((a,b)=>a.d-b.d);
+ const best=candidates[0];
+ return best.d<=(cleaned.length>=8?2:1)&&best.d<candidates[1].d?best.index:-1;
+}
+function distance(a:string,b:string) {
+ const dp=Array.from({length:a.length+1},(_,i)=>Array.from({length:b.length+1},(_,j)=>i===0?j:j===0?i:0));
+ for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++){
+  dp[i][j]=Math.min(dp[i-1][j]+1,dp[i][j-1]+1,dp[i-1][j-1]+Number(a[i-1]!==b[j-1]));
+  if(i>=2&&j>=2&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])dp[i][j]=Math.min(dp[i][j],dp[i-2][j-2]+1);
+ }
+ return dp[a.length][b.length];
+}
 export function meaningKey(topic:string, raw:string):string {
  const key=surface(raw), context=surface(topic);
+ // These phrases quantify the options, not a particular option.
+ const bare=key.replace(/ (?:месяц|месяцы|месяцев|месяца|месяц года|месяцы года|работа|работы|профессия|профессии|вариант|варианты|из них)$/u,"");
+ if(allWords.has(bare))return "quantifier:all";
+ if(/месяц/u.test(context)){
+   const n=monthNumber(key);
+   if(n>=0)return "month:"+n;
+ }
  for(let i=0;i<GROUPS.length;i++){
    const [pattern,sets]=GROUPS[i]; if(!pattern.test(context))continue;
    for(let j=0;j<sets.length;j++) if(sets[j].split("|").map(surface).includes(key))return "group:"+i+":"+j;

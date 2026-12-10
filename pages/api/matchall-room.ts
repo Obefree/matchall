@@ -1,6 +1,6 @@
 import type {NextApiRequest,NextApiResponse} from "next";
 import {createHash} from "node:crypto";
-import {applyAction, createRoom} from "../../lib/matchall";
+import {applyAction, createRoom, refreshScoring} from "../../lib/matchall";
 import type {Action,Room} from "../../lib/matchall";
 
 export const config={api:{bodyParser:{sizeLimit:"5kb"}}};
@@ -8,14 +8,14 @@ type Row={code:string;revision:number;expires_at:string;state:Room};
 class GameError extends Error{constructor(public status:number,message:string){super(message);}}
 
 function idFor(id:string,own:string){return id===own?id:createHash("sha256").update(id).digest("hex").slice(0,20);}
-function forPlayer(room:Room,id:string):Room {
+function forPlayer(room:Room,id:string,revision:number):Room {
   const viewKey=(key:string)=>idFor(key,id);
   const map=<T,>(obj:Record<string,T>)=>Object.fromEntries(Object.entries(obj).map(([k,v])=>[viewKey(k),v]));
-  return {...room,hostId:viewKey(room.hostId),players:room.players.map(p=>({...p,id:viewKey(p.id)})),
+  return {...room,revision,hostId:viewKey(room.hostId),players:room.players.map(p=>({...p,id:viewKey(p.id)})),
     offers:room.offers[id]?{[id]:room.offers[id]}:{},
     picks:Object.fromEntries(Object.entries(room.picks).map(([k,v])=>[viewKey(k),k===id?v:"✓"])),
     submissions:Object.fromEntries(Object.keys(room.submissions).map(k=>[viewKey(k),[]])),
-    results:map(room.results),totals:map(room.totals)};
+    results:map(room.results),totals:map(room.totals),pointOverrides:room.pointOverrides?map(room.pointOverrides):{}};
 }
 
 async function database(search:string,method="GET",body?:unknown) {
@@ -41,14 +41,14 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
     if(!id)throw new GameError(401,"Войди в комнату заново.");
     const query="?code=eq."+code;
     const body=req.body??{};
-    if(req.method==="POST"&&!["create","join","begin","pick","submit","reveal","next","merge","resetMerges"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
+    if(req.method==="POST"&&!["create","join","begin","pick","submit","reveal","next","merge","resetMerges","point","resetPoints"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
     for(let i=0;i<8;i++){
       const rows=await database(query);
       const row=rows?.[0];
       if(row&&Date.parse(row.expires_at)<Date.now())throw new GameError(404,"Эта комната закрыта.");
       if(req.method==="GET"){
         if(!row||!row.state.players.some(p=>p.id===id))throw new GameError(404,"Комната не найдена.");
-        return res.status(200).json(forPlayer(row.state,id));
+        return res.status(200).json(forPlayer(refreshScoring(row.state),id,row.revision));
       }
       if(body.type==="create"){
         if(row)throw new GameError(409,"Этот код занят. Создай комнату заново.");
@@ -59,7 +59,7 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
         return res.status(201).json({ok:true});
       }
       if(!row)throw new GameError(404,"Комната не найдена. Проверь код у ведущего.");
-      const room=row.state;
+      const room=refreshScoring(row.state);
       let action:Action;
       if(body.type==="join"){
         if(room.players.length>=30&&!room.players.some(p=>p.id===id))throw new GameError(409,"В комнате уже 30 игроков.");
@@ -72,6 +72,14 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
         }else if(body.type==="submit"){
           if(!Array.isArray(body.answers)||body.answers.length!==3||!body.answers.every((v:unknown)=>typeof v==="string")||!Number.isInteger(body.roundIndex))throw new GameError(400,"Нужны три ответа.");
           action={type:"submit",id,roundIndex:body.roundIndex,answers:body.answers};
+        }else if(body.type==="point"||body.type==="resetPoints"){
+          if(room.hostId!==id)throw new GameError(403,"Только ведущий может менять очки.");
+          if(!Number.isInteger(body.roundIndex))throw new GameError(400,"Номер раунда не указан.");
+          if(body.type==="point"){
+            const player=room.players.find(p=>idFor(p.id,id)===body.playerId);
+            if(!player||!Number.isInteger(body.answerIndex)||body.answerIndex<0||body.answerIndex>2||typeof body.award!=="boolean")throw new GameError(400,"Ответ не найден.");
+            action={type:"point",id,roundIndex:body.roundIndex,playerId:player.id,answerIndex:body.answerIndex,award:body.award};
+          }else action={type:"resetPoints",id,roundIndex:body.roundIndex};
         }else if(body.type==="merge"||body.type==="resetMerges"){
           if(!Number.isInteger(body.roundIndex))throw new GameError(400,"Номер раунда не указан.");
           if(body.type==="merge"){
@@ -82,9 +90,9 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
       }
       let next:Room;
       try{next=applyAction(room,action);}catch(error){throw new GameError(409,error instanceof Error?error.message:"Действие недоступно.");}
-      if(next===room)return res.status(200).json({ok:true});
+      if(next===row.state)return res.status(200).json({ok:true,room:forPlayer(next,id,row.revision)});
       const updated=await database(query+"&revision=eq."+row.revision,"PATCH",{revision:row.revision+1,state:next});
-      if(updated?.length)return res.status(200).json({ok:true});
+      if(updated?.length)return res.status(200).json({ok:true,room:forPlayer(next,id,row.revision+1)});
     }
     throw new GameError(409,"Комната обновляется. Повтори действие.");
   }catch(error){

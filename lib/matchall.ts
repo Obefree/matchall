@@ -46,6 +46,9 @@ export type Room = {
   results: Record<string, { answers: string[]; earned: boolean[]; points: number }>;
   totals: Record<string, number>;
   equivalences?: Equivalence[];
+  pointOverrides?: Record<string,Record<string,boolean>>;
+  scoringVersion?: number;
+  revision?: number;
 };
 export function shuffle<T>(input: readonly T[], rng = Math.random): T[] {
   const values = [...input];
@@ -103,7 +106,9 @@ export type Action =
  | {type:"pick";id:string;topic:string} | {type:"submit";id:string;roundIndex:number;answers:string[]}
  | {type:"reveal";id:string} | {type:"next";id:string}
  | {type:"merge";id:string;roundIndex:number;first:string;second:string}
- | {type:"resetMerges";id:string;roundIndex:number};
+ | {type:"resetMerges";id:string;roundIndex:number}
+ | {type:"point";id:string;roundIndex:number;playerId:string;answerIndex:number;award:boolean}
+ | {type:"resetPoints";id:string;roundIndex:number};
 
 export function applyAction(room: Room, action: Action, rng = Math.random): Room {
   if(action.type==="join") {
@@ -133,6 +138,18 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
     const submissions={...room.submissions,[id]:cleanAnswers(action.answers)};
     return Object.keys(submissions).length<room.players.length ? {...room,submissions} : roundResults(room,submissions);
   }
+  if(action.type==="point"||action.type==="resetPoints"){
+    if(room.stage!=="results"||room.hostId!==id||room.roundIndex!==action.roundIndex)return room;
+    let pointOverrides:NonNullable<Room["pointOverrides"]>={};
+    if(action.type==="point"){
+      const {playerId,answerIndex,award}=action;
+      if(!Number.isInteger(answerIndex)||!room.submissions[playerId]?.[answerIndex])throw new Error("Ответ не найден.");
+      const prior=room.pointOverrides??{};
+      if(prior[playerId]?.[answerIndex]===award)return room;
+      pointOverrides={...prior,[playerId]:{...prior[playerId],[answerIndex]:award}};
+    }
+    return recalculateResults({...room,pointOverrides});
+  }
   if(action.type==="merge"||action.type==="resetMerges") {
     if(room.stage!=="results"||room.hostId!==id||room.roundIndex!==action.roundIndex)return room;
     const answers=Object.values(room.submissions).flat();
@@ -156,13 +173,28 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
   }
   if(id!==room.hostId||room.stage!=="results") return room;
   if(room.roundIndex+1>=room.rounds.length) return {...room,stage:"finished"};
-  return {...room,stage:"round",roundIndex:room.roundIndex+1,submissions:{},results:{},equivalences:[]};
+  return {...room,stage:"round",roundIndex:room.roundIndex+1,submissions:{},results:{},equivalences:[],pointOverrides:{}};
 }
 
+export function refreshScoring(room:Room):Room {
+  return room.stage==="results"&&room.scoringVersion!==2?recalculateResults(room):room;
+}
+function recalculateResults(room:Room):Room {
+  const totals={...room.totals};
+  for(const [player,row] of Object.entries(room.results))totals[player]=(totals[player]??0)-row.points;
+  return roundResults({...room,totals},room.submissions);
+}
 function roundResults(room: Room, submissions: Room["submissions"]): Room {
   const {mode,topic}=room.rounds[room.roundIndex];
   const results=scoreRound(submissions,mode,topic,room.equivalences);
   const totals={...room.totals};
-  for(const [id,row] of Object.entries(results)) totals[id]=(totals[id]??0)+row.points;
-  return {...room,stage:"results",submissions,results,totals};
+  for(const [id,row] of Object.entries(results)){
+    const overrides=room.pointOverrides?.[id];
+    if(overrides){
+      row.earned=row.earned.map((earned,i)=>overrides[i]??earned);
+      row.points=row.earned.filter(Boolean).length;
+    }
+    totals[id]=(totals[id]??0)+row.points;
+  }
+  return {...room,stage:"results",submissions,results,totals,scoringVersion:2};
 }

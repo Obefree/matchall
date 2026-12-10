@@ -53,12 +53,12 @@ export default function Game() {
     if(!/^[A-Z0-9]{6}$/.test(code)){if(code)setLoaded(true);return;}
     setId(sessionStorage.getItem("matchall:"+code));
     try {
-      return watchRoom(code,data=>{setRoom(data);setLoaded(true);},e=>{setError(e.message);setLoaded(true);});
+      return watchRoom(code,data=>{setRoom(previous=>!previous||!data||(previous.revision??0)<=(data.revision??0)?data:previous);setLoaded(true);},e=>{setError(e.message);setLoaded(true);});
     } catch (e) {setError((e as Error).message);setLoaded(true);}
   },[code]);
   async function send(action:Action) {
     setPending(true);setError("");
-    try {await actInRoom(code,action);} catch(e) {setError(e instanceof Error?e.message:"Не получилось. Попробуй ещё раз.");}
+    try {const next=await actInRoom(code,action);if(next)setRoom(previous=>!previous||(previous.revision??0)<=(next.revision??0)?next:previous);} catch(e) {setError(e instanceof Error?e.message:"Не получилось. Попробуй ещё раз.");}
     finally {setPending(false);}
   }
   async function copy() {
@@ -102,11 +102,19 @@ export default function Game() {
       </>:room.stage==="results"&&round?<>
         <div className={s.kicker}>Раунд {room.roundIndex+1} · {round.mode==="match"?"Совпадения":"Уникальные"}</div>
         <h1>{round.topic}</h1>
+        {isHost&&<p>Нажми на ответ, чтобы дать или снять балл.</p>}
         <div className={s.stack}>{room.players.map(p=>{
           const row=room.results[p.id];
           return <div key={p.id} className={s.result}><div><strong>{p.name}</strong><b>+{row?.points??0}</b></div>
-          {row?<ul className={s.chips}>{row.answers.map((a,i)=><li className={row.earned[i]?s.earned:undefined} key={i}>{a}{row.earned[i]?" +1":""}</li>)}</ul>:<small>Нет ответа</small>}</div>;
+          {row?<ul className={s.chips}>{row.answers.map((a,i)=><li className={isHost?s.pointCell:row.earned[i]?s.earned:undefined} key={i}>
+          {isHost?<button type="button" className={row.earned[i]?s.pointOn:s.pointOff} disabled={pending}
+           aria-pressed={row.earned[i]} aria-label={(row.earned[i]?"Снять балл":"Дать балл")+": "+a+" ("+p.name+")"}
+           onClick={()=>void send({type:"point",id,roundIndex:room.roundIndex,playerId:p.id,answerIndex:i,award:!row.earned[i]})}>
+            {a}<span aria-hidden="true">{row.earned[i]?" +1":" +"}{room.pointOverrides?.[p.id]?.[i]!==undefined?" ✎":""}</span>
+          </button>:<>{a}{row.earned[i]?" +1":""}</>}
+          </li>)}</ul>:<small>Нет ответа</small>}</div>;
         })}</div>
+        {isHost&&Object.keys(room.pointOverrides??{}).length>0&&<button className={s.secondary} disabled={pending} onClick={()=>void send({type:"resetPoints",id,roundIndex:room.roundIndex})}>Сбросить ручные баллы</button>}
         {isHost&&Object.values(room.results).flatMap(row=>row.answers).length>1&&
           <MergeAnswers key={room.roundIndex} answers={[...new Set(Object.values(room.results).flatMap(row=>row.answers))]} pending={pending} merges={room.equivalences?.length??0}
             merge={(first,second)=>void send({type:"merge",id,roundIndex:room.roundIndex,first,second})}

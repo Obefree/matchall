@@ -30,3 +30,11 @@
 .review{border:1px solid #575c88;border-radius:11px;padding:12px;margin:15px 0}
 .review summary{cursor:pointer;font-weight:800}
 .review select{width:100%;border:1px solid #666690;border-radius:9px;padding:11px 12px;color:#fff;background:#151932;font:inherit;}
+
+.chips .pointCell{background:none;padding:0;min-width:0;max-width:100%}
+.pointOn,.pointOff{border:1px solid #676d99;border-radius:20px;min-height:44px;padding:4px 11px;text-align:left;overflow-wrap:anywhere;cursor:pointer;font:inherit;max-width:100%}
+.pointOff{background:#30375c;color:#f8f6ff}
+.pointOn{background:#244d48;border-color:#76c0b4;color:#b8ffe6}
+.pointOn span,.pointOff span{font-weight:780;white-space:nowrap;margin-left:.25em}
+.pointOff span{color:#cdb6ff}
+.pointOn:disabled,.pointOff:disabled{opacity:.68}

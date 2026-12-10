@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createRoom,applyAction,scoreRound,cleanAnswers} from "../lib/matchall";
+import {createRoom,applyAction,scoreRound,cleanAnswers,refreshScoring} from "../lib/matchall";
 
 test("each player sees three topics; 12 nominations yield 10 distinct shuffled rounds",()=>{
   const rng=()=>0.37;
@@ -49,13 +49,13 @@ test("two players finish a mixed-mode game; stale submission and double advance 
   assert.equal(applyAction(room,{type:"next",id:"h"}),room);
 });
 
-test("work wording is equivalent only in context and not opposite to none",()=>{
+test("all-option wording is equivalent and not opposite to none",()=>{
  const answers={a:["вся","электрик","почтальон"],b:["любая","ткач","шахтер"],c:["каждая","инженер","врач"],d:["никакая","дворник","садовник"]};
  const topic="Работа, которую не хочется делать";
  assert.deepEqual(scoreRound(answers,"match",topic).a.earned,[true,false,false]);
  assert.deepEqual(scoreRound(answers,"unique",topic).b.earned,[false,true,true]);
  assert.equal(scoreRound(answers,"match",topic).d.points,0);
- assert.equal(scoreRound(answers,"match","Любимый фильм").a.points,0);
+ assert.equal(scoreRound(answers,"match","Любимый фильм").a.points,1);
 });
 test("translated titles and author decorations match without merging installments",()=>{
  const answers={a:["Фрэнк Герберт — Дюна","Властелин колец","Маленький принц"],b:["Dune","The Lord of the Rings: The Fellowship of the Ring","Le Petit Prince (Saint-Exupéry)"],c:["Дюна: часть вторая","Мастер и Маргарита","Преступление и наказание"]};
@@ -80,4 +80,49 @@ test("manual meaning overrides recompute totals idempotently and may be undone",
  assert.equal(applyAction(r,merge),r);
  r=applyAction(r,{type:"resetMerges",id:"h",roundIndex:0});
  assert.deepEqual(r.totals,{h:0,p:0});
+});
+
+test("screenshot case: Янверь, 3й, Все equals Январь, Март, Каждый",()=>{
+ const topic="Самый нелюбимый месяц года";
+ const answers={a:["Янверь","3й","Все"],b:["Январь","Март","Каждый"]};
+ const a=scoreRound(answers,"match",topic);
+ assert.deepEqual(a.a.earned,[true,true,true]); assert.deepEqual(a.b.earned,[true,true,true]);
+ assert.equal(scoreRound(answers,"unique",topic).a.points,0);
+ const b={a:["Марь","Янвраь","любой месяц"],b:["3-й месяц","первый","каждый"]};
+ assert.equal(scoreRound(b,"match",topic).a.points,3);
+ assert.equal(scoreRound({a:["3-й"],b:["март"]},"match","Любимый фильм").a.points,0);
+ assert.equal(scoreRound({a:["каждый"],b:["любой"]},"match",topic).a.points,1);
+});
+test("host can add and remove an individual point, and reset without changing other players",()=>{
+ const rng=()=>0;
+ let r=createRoom({id:"h",name:"Host"},rng);
+ r=applyAction(r,{type:"join",player:{id:"p",name:"Player"}},rng);
+ for(const id of ["h","p"]) r=applyAction(r,{type:"pick",id,topic:r.offers[id][0]},rng);
+ r=applyAction(r,{type:"begin",id:"h"},rng);
+ r=applyAction(r,{type:"submit",id:"h",roundIndex:0,answers:["Чай","Суп","Сыр"]});
+ r=applyAction(r,{type:"submit",id:"p",roundIndex:0,answers:["чай","вода","борщ"]});
+ const point={type:"point",id:"h",roundIndex:0,playerId:"p",answerIndex:1,award:true} as const;
+ assert.equal(applyAction(r,{...point,id:"p"}),r);
+ assert.equal(applyAction(r,{...point,roundIndex:1}),r);
+ r=applyAction(r,point);
+ assert.deepEqual(r.totals,{h:1,p:2});
+ assert.equal(applyAction(r,point),r);
+ r=applyAction(r,{...point,answerIndex:0,award:false});
+ assert.deepEqual(r.results.p.earned,[false,true,false]);
+ assert.deepEqual(r.totals,{h:1,p:1});
+ r=applyAction(r,{type:"resetPoints",id:"h",roundIndex:0});
+ assert.deepEqual(r.results.p.earned,[true,false,false]);
+ assert.deepEqual(r.totals,{h:1,p:1});
+});
+test("prior scoring updates the open result without double-counting",()=>{
+ const room=createRoom({id:"a",name:"A"});
+ room.players.push({id:"b",name:"B"});
+ room.stage="results";
+ room.rounds=[{topic:"Любимый месяц года",mode:"match"}];
+ room.submissions={a:["3-й"],b:["Март"]};
+ room.results={a:{answers:["3-й"],points:0,earned:[false]},b:{answers:["Март"],points:0,earned:[false]}};
+ room.totals={a:5,b:4};
+ const updated=refreshScoring(room);
+ assert.deepEqual(updated.totals,{a:6,b:5});
+ assert.equal(refreshScoring(updated),updated);
 });
