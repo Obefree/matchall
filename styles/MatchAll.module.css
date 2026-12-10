@@ -1,0 +1,28 @@
+.shell{min-height:100svh;background:#111426;color:#f8f6ff;padding:22px max(16px,calc((100vw - 600px)/2)) 45px;font-family:system-ui,sans-serif}
+.header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.brand{font-weight:950;letter-spacing:.14em;color:#eae5ff;text-decoration:none;display:inline-block;margin:4px 0 16px}
+.brand span{color:#bc9aff}
+.card{background:#1d2240;border:1px solid #383d66;border-radius:22px;padding:clamp(20px,5vw,36px);box-shadow:0 12px 35px #0a0b1590}
+.card h1{font-weight:850;font-size:clamp(1.75rem,6vw,2.7rem);line-height:1.04;margin:10px 0 15px}
+.card p,.card small{color:#cfcee8;line-height:1.55;margin:10px 0}
+.kicker,.code,.progress{color:#cdb6ff;text-transform:uppercase;letter-spacing:.09em;font-size:.81rem;font-weight:750}
+.code{white-space:nowrap;margin-bottom:12px}
+.stack{display:grid;gap:12px;margin:12px 0}
+.stack label{display:grid;gap:5px;font-weight:700}
+.stack input{width:100%;border:1px solid #666690;border-radius:9px;padding:11px 12px;color:#fff;background:#151932;font-size:1rem}
+.stack input::placeholder{color:#a7a5c7}
+.primary,.secondary,.choice{display:block;width:100%;border-radius:11px;padding:12px 14px;text-align:center;min-height:46px;font-weight:800;cursor:pointer;text-decoration:none}
+.primary{background:#c9b0ff;color:#17112a;margin-top:12px}
+.stack .primary{margin-top:0}
+.secondary,.choice{background:#2b3158;color:#f7f3ff;border:1px solid #575c88}
+.choice{text-align:left}
+.primary:disabled,.secondary:disabled,.choice:disabled{opacity:.55;cursor:not-allowed}
+.shell :is(a,button,input):focus-visible{outline:2px solid #ffe39d;outline-offset:3px}
+.card .error{color:#ffb4ba;background:#4a263b;padding:8px 11px;border-radius:8px}
+.chips{display:flex;flex-wrap:wrap;list-style:none;padding:0;gap:7px;margin:10px 0}
+.chips li{border-radius:16px;background:#30375c;padding:5px 10px;overflow-wrap:anywhere}
+.chips .earned{background:#244d48;color:#b8ffe6}
+.result,.leaderboard li{background:#262c50;border-radius:10px;padding:10px 12px}
+.result>div,.leaderboard li{display:flex;justify-content:space-between;gap:10px}
+.result b,.leaderboard strong{color:#bcffe1}
+.leaderboard{padding:0;list-style:none;display:grid;gap:7px}

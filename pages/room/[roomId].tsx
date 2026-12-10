@@ -1,145 +1,105 @@
-import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
-import { useMatchAllRoom } from "../../lib/useMatchAllRoom";
+import {useEffect,useState} from "react";
+import {useRouter} from "next/router";
+import Link from "next/link";
+import {actInRoom,watchRoom} from "../../lib/matchallStore";
+import {cleanAnswers} from "../../lib/matchall";
+import type {Action,Room} from "../../lib/matchall";
+import s from "../../styles/MatchAll.module.css";
 
-const CATEGORIES = [
-  { key: "movies", label: "🎬 Фильмы" },
-  { key: "books", label: "📚 Книги" },
-  { key: "music", label: "🎵 Музыка" },
-  { key: "foods", label: "🍕 Еда" }
-];
-
-type InputsState = { [key: string]: string[] };
-type SubmittedState = { [key: string]: boolean };
-type ScoresState = { [key: string]: number };
-
-export default function MatchAllGame() {
-  const router = useRouter();
-  const { roomId, name } = router.query;
-  const playerName = Array.isArray(name) ? name[0] : name || "";
-  const { players, answers, submitAnswers } = useMatchAllRoom(roomId, playerName);
-
-  const [activeTab, setActiveTab] = useState<string>("movies");
-  const [inputs, setInputs] = useState<InputsState>({
-    movies: ["", "", ""],
-    books: ["", "", ""],
-    music: ["", "", ""],
-    foods: ["", "", ""]
-  });
-  const [submitted, setSubmitted] = useState<SubmittedState>({});
-  const [scores, setScores] = useState<ScoresState>({});
-
-  const handleChange = (category: string, index: number, value: string) => {
-    const updated = { ...inputs };
-    updated[category][index] = value;
-    setInputs(updated);
-  };
-
-  const handleSubmit = async (category: string) => {
-    await submitAnswers(category, inputs[category]);
-    setSubmitted((prev) => ({ ...prev, [category]: true }));
-  };
-
-  useEffect(() => {
-    const computeScore = () => {
-      const newScores: ScoresState = {};
-      CATEGORIES.forEach(({ key }) => {
-        const myEntry = answers.find(a => a.player === playerName && a.category === key);
-        if (!myEntry) return;
-
-        let score = 0;
-        answers.forEach((a) => {
-          if (a.category !== key || a.player === playerName) return;
-          myEntry.values.forEach((val: string) => {
-            if (a.values.includes(val)) {
-              score++;
-            }
-          });
-        });
-        newScores[key] = score;
-      });
-      setScores(newScores);
-    };
-
-    if (answers.length) computeScore();
-  }, [answers, playerName]);
-
-  return (
-    <div style={{ maxWidth: 600, margin: "0 auto", padding: 20 }}>
-      <h1 style={{ fontSize: 24, fontWeight: "bold", textAlign: "center" }}>🎲 MatchAll: {playerName}</h1>
-      <p style={{ textAlign: "center", fontSize: 12, color: "gray" }}>Комната: {roomId}</p>
-
-      <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 20 }}>
-        {CATEGORIES.map((cat) => (
-          <button
-            key={cat.key}
-            onClick={() => setActiveTab(cat.key)}
-            style={{
-              padding: "6px 10px",
-              backgroundColor: activeTab === cat.key ? "#ddd" : "#f0f0f0",
-              border: "1px solid #ccc",
-              borderRadius: 4,
-              cursor: "pointer"
-            }}
-          >
-            {cat.label}
-          </button>
-        ))}
-      </div>
-
-      <div style={{ marginTop: 30 }}>
-        {!submitted[activeTab] ? (
-          <div style={{ textAlign: "center" }}>
-            <p>Введите 3 любимых варианта:</p>
-            {inputs[activeTab].map((value, idx) => (
-              <input
-                key={idx}
-                placeholder={`Вариант ${idx + 1}`}
-                value={value}
-                onChange={(e) => handleChange(activeTab, idx, e.target.value)}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  padding: 8,
-                  margin: "8px 0",
-                  borderRadius: 4,
-                  border: "1px solid #ccc"
-                }}
-              />
-            ))}
-            <button
-              onClick={() => handleSubmit(activeTab)}
-              style={{
-                marginTop: 10,
-                padding: "10px 20px",
-                border: "none",
-                backgroundColor: "#333",
-                color: "white",
-                borderRadius: 4,
-                cursor: "pointer"
-              }}
-            >
-              Отправить
-            </button>
-          </div>
-        ) : (
-          <div style={{ textAlign: "center" }}>
-            <p style={{ fontSize: 18 }}>Вы набрали {scores[activeTab] || 0} балл(а/ов) 🎉</p>
-            <p style={{ fontSize: 12, color: "gray" }}>
-              Ваши ответы: {inputs[activeTab].join(", ")}
-            </p>
-          </div>
-        )}
-      </div>
-
-      <div style={{ paddingTop: 30, textAlign: "center" }}>
-        <h2>Игроки в комнате:</h2>
-        <ul style={{ fontSize: 12, color: "gray" }}>
-          {players.map((p: string, i: number) => (
-            <li key={i}>{p}</li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
+function RoundForm({pending,submit}:{pending:boolean;submit:(answers:string[])=>Promise<void>}) {
+  const [values,setValues]=useState(["","",""]);
+  const [error,setError]=useState("");
+  return <form className={s.stack} onSubmit={async e=>{
+    e.preventDefault();setError("");
+    try {await submit(cleanAnswers(values));} catch(e) {setError((e as Error).message);}
+  }}>
+    {values.map((value,i)=><label key={i}>Ответ {i+1}
+      <input required maxLength={80} value={value} onChange={e=>{
+        const text=e.target.value;setValues(old=>old.map((v,j)=>i===j?text:v));
+      }} placeholder={"Вариант "+(i+1)}/>
+    </label>)}
+    <button className={s.primary} disabled={pending}>Сдать ответы</button>
+    {error&&<p role="alert" className={s.error}>{error}</p>}
+  </form>;
+}
+export default function Game() {
+  const router=useRouter();
+  const code=typeof router.query.roomId==="string"?router.query.roomId.toUpperCase():"";
+  const [id,setId]=useState<string|null>(null);
+  const [room,setRoom]=useState<Room|null>(null);
+  const [loaded,setLoaded]=useState(false);
+  const [pending,setPending]=useState(false);
+  const [error,setError]=useState("");
+  const [copied,setCopied]=useState(false);
+  useEffect(()=>{
+    if(!/^[A-Z0-9]{6}$/.test(code)){if(code)setLoaded(true);return;}
+    setId(sessionStorage.getItem("matchall:"+code));
+    try {
+      return watchRoom(code,data=>{setRoom(data);setLoaded(true);},e=>{setError(e.message);setLoaded(true);});
+    } catch (e) {setError((e as Error).message);setLoaded(true);}
+  },[code]);
+  async function send(action:Action) {
+    setPending(true);setError("");
+    try {await actInRoom(code,action);} catch(e) {setError(e instanceof Error?e.message:"Не получилось. Попробуй ещё раз.");}
+    finally {setPending(false);}
+  }
+  async function copy() {
+    try {await navigator.clipboard.writeText(location.origin+"/join?code="+code);setCopied(true);}
+    catch {setError("Не удалось скопировать ссылку. Передай друзьям код комнаты.");}
+  }
+  const participant=room?.players.find(p=>p.id===id);
+  const isHost=!!id&&room?.hostId===id;
+  const round=room?.rounds[room.roundIndex];
+  const submitted=room?Object.keys(room.submissions).length:0;
+  const ranking=room?[...room.players].sort((a,b)=>(room.totals[b.id]||0)-(room.totals[a.id]||0)):[];
+  let prev:number|undefined,rank=0;
+  return <main className={s.shell}>
+    <header className={s.header}><Link className={s.brand} href="/">MATCH<span>ALL</span></Link>
+      {code&&<span className={s.code}>Комната <strong>{code}</strong></span>}
+    </header>
+    <section className={s.card}>
+    {error&&<p role="alert" className={s.error}>{error}</p>}
+    {!loaded?<h1>Открываем комнату…</h1>:!room?<><h1>Комната не найдена</h1><Link className={s.primary} href="/join">К экрану входа</Link></>:
+      !participant||!id?<><h1>Комната {code}</h1><Link className={s.primary} href={"/join?code="+code}>Ввести имя и войти</Link></>:
+      room.stage==="lobby"?<>
+        <div className={s.kicker}>Лобби</div><h1>Собираем компанию</h1>
+        <p>Пусть друзья откроют ссылку или введут код <strong>{code}</strong>.</p>
+        <button className={s.secondary} onClick={()=>void copy()}>{copied?"Ссылка скопирована":"Скопировать приглашение"}</button>
+        <ul className={s.chips}>{room.players.map(p=><li key={p.id}>{p.name}{p.id===room.hostId?" · ведущий":""}{room.picks[p.id]?" ✓":""}</li>)}</ul>
+        <div className={s.kicker}>Темы выбраны · {Object.keys(room.picks).length} из {room.players.length}</div>
+        {room.picks[id]?<p>Твоя тема: <strong>{room.picks[id]}</strong></p>:
+          <><h2>Выбери одну из трёх тем</h2><div className={s.stack}>{room.offers[id]?.map(topic=><button key={topic} className={s.choice} disabled={pending} onClick={()=>void send({type:"pick",id,topic})}>{topic}</button>)}</div></>}
+        {isHost?<button className={s.primary} disabled={pending||room.players.length<2||Object.keys(room.picks).length<room.players.length} onClick={()=>void send({type:"begin",id})}>Начать партию</button>:
+          <p>Ведущий начнёт партию, когда все выберут темы.</p>}
+      </>:room.stage==="round"&&round?<>
+        <div className={s.kicker}>Раунд {room.roundIndex+1} / {room.rounds.length} · {round.mode==="match"?"Совпадения":"Уникальные"}</div>
+        <h1>{round.topic}</h1>
+        <p>{round.mode==="match"?"По одному баллу за каждый ответ, который дал хотя бы ещё один игрок.":"По одному баллу за каждый ответ, которого больше ни у кого нет."}</p>
+        {room.submissions[id]?<p>Ответы приняты. Ждём остальных.</p>:
+          <RoundForm key={room.roundIndex} pending={pending} submit={answers=>send({type:"submit",id,roundIndex:room.roundIndex,answers})}/>}
+        <p className={s.progress}>Сдали ответы: {submitted} из {room.players.length}</p>
+        {isHost&&submitted>0&&<button className={s.secondary} disabled={pending} onClick={()=>{
+          if(window.confirm("Открыть результаты? Те, кто не успел ответить, получат 0 баллов.")) void send({type:"reveal",id});
+        }}>Открыть результаты досрочно</button>}
+      </>:room.stage==="results"&&round?<>
+        <div className={s.kicker}>Раунд {room.roundIndex+1} · {round.mode==="match"?"Совпадения":"Уникальные"}</div>
+        <h1>{round.topic}</h1>
+        <div className={s.stack}>{room.players.map(p=>{
+          const row=room.results[p.id];
+          return <div key={p.id} className={s.result}><div><strong>{p.name}</strong><b>+{row?.points??0}</b></div>
+          {row?<ul className={s.chips}>{row.answers.map((a,i)=><li className={row.earned[i]?s.earned:undefined} key={i}>{a}{row.earned[i]?" +1":""}</li>)}</ul>:<small>Нет ответа</small>}</div>;
+        })}</div>
+        {isHost?<button className={s.primary} disabled={pending} onClick={()=>void send({type:"next",id})}>{room.roundIndex+1===room.rounds.length?"Подвести итоги":"Следующий раунд"}</button>:<p>Ждём ведущего.</p>}
+      </>:<>
+        <div className={s.kicker}>Итоги партии</div><h1>Кто набрал больше?</h1>
+        <ol className={s.leaderboard}>{ranking.map((p,i)=>{
+          const points=room.totals[p.id]||0;
+          if(points!==prev)rank=i+1;
+          prev=points;
+          return <li key={p.id}><span>{rank}. {p.name}</span><strong>{points}</strong></li>;
+        })}</ol>
+        <Link href="/join" className={s.primary}>Новая игра</Link>
+      </>}
+    </section>
+  </main>;
 }

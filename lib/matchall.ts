@@ -1,0 +1,144 @@
+export const TOPICS = [
+  "Любимый фильм", "Нелюбимый фильм", "Любимое вино или сорт винограда",
+  "Любимая книга", "Книга, которую не хочется перечитывать",
+  "Любимый месяц года", "Самый нелюбимый месяц года", "Любимый сериал",
+  "Нелюбимый жанр кино", "Любимый мультфильм", "Любимая песня", "Любимый музыкант",
+  "Песня, которую хочется переключить", "Любимое блюдо", "Блюдо, которое не закажешь",
+  "Любимый десерт", "Любимый фрукт", "Нелюбимый овощ", "Любимый напиток без алкоголя",
+  "Любимый вкус мороженого", "Любимая пицца", "Что взять на пикник",
+  "Любимый город", "Место для отпуска мечты", "Куда не хочется возвращаться",
+  "Любимый праздник", "Любимая настольная игра", "Любимая видеоигра",
+  "Игра, в которую не хочется играть", "Любимый вид спорта", "Любимое хобби",
+  "Хобби, которое не хочется пробовать", "Любимое животное", "Животное, которого боишься",
+  "Любимый цвет", "Цвет, который не стал бы носить", "Любимый запах",
+  "Самый неприятный запах", "Любимое время суток", "Любимая погода",
+  "Погода, в которую не хочется выходить", "Любимое место для прогулки",
+  "Любимая сладость из детства", "Любимый школьный предмет", "Нелюбимый школьный предмет",
+  "Суперспособность мечты", "Вещь, которую возьмёшь на необитаемый остров",
+  "Что обязательно взять в поездку", "Самая бесполезная вещь в чемодане",
+  "Любимое утреннее занятие", "Первое, что делаешь в выходной",
+  "Что портит вечеринку", "Что делает вечеринку лучше", "Что лучше всего подарить другу",
+  "Самый неудачный подарок", "Профессия мечты в детстве", "Работа, которую не хочется делать",
+  "Любимый вымышленный герой", "Любимый злодей", "Вымышленный мир, где хочется побывать",
+  "Вымышленный мир, где точно не хочется жить", "Любимая песня для караоке",
+  "Что раздражает в кинотеатре", "Чем заняться в дождливый день",
+  "Что всегда найдётся на кухне", "Что не стоит добавлять в салат",
+  "Что купить в пекарне", "Любимый соус", "Необычная начинка для пиццы",
+  "Назови марку машины", "Назови музыкальный инструмент", "Назови морское животное",
+  "Что можно увидеть в лесу", "Назови домашнее растение", "Что легко забыть дома",
+  "Назови страну, известную своей кухней", "Назови вещь, которая бывает красной",
+  "Любимое слово", "Фраза, которую не хочется слышать утром", "Назови персонажа из сказки",
+  "Назови фильм, который можно пересматривать", "Назови блюдо на завтрак",
+  "Что не стоит делать на первом свидании", "Назови предмет, который издаёт громкий звук"
+] as const;
+
+export type RoundMode = "match" | "unique";
+export type Stage = "lobby" | "round" | "results" | "finished";
+export type Player = { id: string; name: string };
+export type Round = { topic: string; mode: RoundMode };
+export type Room = {
+  version: 2; hostId: string; stage: Stage; players: Player[];
+  offers: Record<string, string[]>; picks: Record<string, string>;
+  rounds: Round[]; roundIndex: number; submissions: Record<string, string[]>;
+  results: Record<string, { answers: string[]; earned: boolean[]; points: number }>;
+  totals: Record<string, number>;
+};
+export function shuffle<T>(input: readonly T[], rng = Math.random): T[] {
+  const values = [...input];
+  for (let i=values.length-1;i>0;i--) {
+    const j=Math.floor(rng()*(i+1));
+    [values[i],values[j]]=[values[j],values[i]];
+  }
+  return values;
+}
+export function normalize(value: string) {
+  return value.normalize("NFKC").toLowerCase().replace(/ё/g,"е")
+    .trim().replace(/\s+/gu," ").replace(/^[«»"“”„]+|[«»"“”„]+$/gu,"").trim();
+}
+export function cleanAnswers(answers: readonly string[]) {
+  const values=answers.map(a=>a.trim());
+  if(values.length!==3 || values.some(a=>!normalize(a)||a.length>80)) throw new Error("Заполни все три ответа (до 80 символов каждый).");
+  if(new Set(values.map(normalize)).size!==3) throw new Error("Три ответа должны отличаться друг от друга.");
+  return values;
+}
+export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode): Room["results"] {
+  const playersByAnswer=new Map<string,Set<string>>();
+  for(const [id,answers] of Object.entries(submissions)) {
+    for(const answer of answers) {
+      const key=normalize(answer);
+      if(!key) continue;
+      const ids=playersByAnswer.get(key)??new Set<string>();
+      ids.add(id);
+      playersByAnswer.set(key,ids);
+    }
+  }
+  return Object.fromEntries(Object.entries(submissions).map(([id,answers])=>{
+    const counted=new Set<string>();
+    const earned=answers.map(answer=>{
+      const key=normalize(answer);
+      if(!key || counted.has(key)) return false;
+      counted.add(key);
+      const n=playersByAnswer.get(key)?.size??0;
+      return mode==="match" ? n>=2 : n===1;
+    });
+    return [id,{answers,earned,points:earned.filter(Boolean).length}];
+  }));
+}
+export function buildRounds(picks: Record<string,string>, rng = Math.random): Round[] {
+  const topics=shuffle([...new Set(Object.values(picks))],rng).slice(0,10);
+  const first:RoundMode=rng()<0.5?"match":"unique";
+  return topics.map((topic,i)=>({topic,mode:i%2===0?first:first==="match"?"unique":"match"}));
+}
+export function createRoom(host: Player, rng = Math.random): Room {
+  return {version:2,hostId:host.id,stage:"lobby",players:[host],offers:{[host.id]:shuffle(TOPICS,rng).slice(0,3)},picks:{},rounds:[],
+    roundIndex:0,submissions:{},results:{},totals:{[host.id]:0}};
+}
+export type Action =
+ | {type:"join";player:Player} | {type:"begin";id:string}
+ | {type:"pick";id:string;topic:string} | {type:"submit";id:string;roundIndex:number;answers:string[]}
+ | {type:"reveal";id:string} | {type:"next";id:string};
+
+export function applyAction(room: Room, action: Action, rng = Math.random): Room {
+  if(action.type==="join") {
+    if(room.players.some(p=>p.id===action.player.id)) return room;
+    if(room.stage!=="lobby") throw new Error("Партия уже началась. Войти можно до выбора тем.");
+    const reserved=new Set(Object.values(room.offers).flat());
+    const unused=TOPICS.filter(topic=>!reserved.has(topic));
+    const pool=unused.length>=3 ? unused : TOPICS.filter(topic=>!Object.values(room.picks).includes(topic));
+    const offers={...room.offers,[action.player.id]:shuffle(pool.length>=3?pool:TOPICS,rng).slice(0,3)};
+    return {...room,players:[...room.players,action.player],offers,totals:{...room.totals,[action.player.id]:0}};
+  }
+  const {id}=action;
+  if(!room.players.some(p=>p.id===id)) throw new Error("Ты не в этой комнате.");
+  if(action.type==="begin") {
+    if(room.hostId!==id||room.stage!=="lobby") return room;
+    if(room.players.length<2) throw new Error("Нужны хотя бы два игрока.");
+    if(Object.keys(room.picks).length<room.players.length) throw new Error("Подожди, пока каждый выберет одну тему.");
+    return {...room,rounds:buildRounds(room.picks,rng),stage:"round"};
+  }
+  if(action.type==="pick") {
+    if(room.stage!=="lobby"||room.picks[id]) return room;
+    if(!room.offers[id]?.includes(action.topic)) throw new Error("Выбери одну из своих трёх тем.");
+    return {...room,picks:{...room.picks,[id]:action.topic}};
+  }
+  if(action.type==="submit") {
+    if(room.stage!=="round"||room.roundIndex!==action.roundIndex||room.submissions[id]) return room;
+    const submissions={...room.submissions,[id]:cleanAnswers(action.answers)};
+    return Object.keys(submissions).length<room.players.length ? {...room,submissions} : roundResults(room,submissions);
+  }
+  if(action.type==="reveal") {
+    if(id!==room.hostId||room.stage!=="round") return room;
+    if(!Object.keys(room.submissions).length) throw new Error("Нужен хотя бы один сданный ответ.");
+    return roundResults(room,room.submissions);
+  }
+  if(id!==room.hostId||room.stage!=="results") return room;
+  if(room.roundIndex+1>=room.rounds.length) return {...room,stage:"finished"};
+  return {...room,stage:"round",roundIndex:room.roundIndex+1,submissions:{},results:{}};
+}
+
+function roundResults(room: Room, submissions: Room["submissions"]): Room {
+  const results=scoreRound(submissions,room.rounds[room.roundIndex].mode);
+  const totals={...room.totals};
+  for(const [id,row] of Object.entries(results)) totals[id]=(totals[id]??0)+row.points;
+  return {...room,stage:"results",submissions,results,totals};
+}

@@ -1,72 +1,39 @@
-import { useState } from "react";
-import { useRouter } from "next/router";
-import { v4 as uuidv4 } from "uuid";
-
-export default function JoinPage() {
-  const [playerName, setPlayerName] = useState("");
-  const router = useRouter();
-
-  const handleCreateRoom = () => {
-    const roomId = uuidv4().slice(0, 6);
-    router.push(`/room/${roomId}?name=${encodeURIComponent(playerName)}`);
-  };
-
-  const handleJoinRoom = () => {
-    const roomId = prompt("Введите ID комнаты");
-    if (roomId) {
-      router.push(`/room/${roomId}?name=${encodeURIComponent(playerName)}`);
-    }
-  };
-
-  return (
-    <div style={{ maxWidth: 400, margin: "50px auto", padding: 20 }}>
-      <h1 style={{ fontSize: 24, fontWeight: "bold", textAlign: "center" }}>
-        🎮 Добро пожаловать в MatchAll
-      </h1>
-      <input
-        placeholder="Введите ваше имя"
-        value={playerName}
-        onChange={(e) => setPlayerName(e.target.value)}
-        style={{
-          width: "100%",
-          padding: 10,
-          marginTop: 20,
-          border: "1px solid #ccc",
-          borderRadius: 4
-        }}
-      />
-      <button
-        onClick={handleCreateRoom}
-        disabled={!playerName}
-        style={{
-          width: "100%",
-          marginTop: 12,
-          padding: 10,
-          backgroundColor: "#4CAF50",
-          color: "white",
-          border: "none",
-          borderRadius: 4,
-          cursor: "pointer"
-        }}
-      >
-        Создать комнату
-      </button>
-      <button
-        onClick={handleJoinRoom}
-        disabled={!playerName}
-        style={{
-          width: "100%",
-          marginTop: 10,
-          padding: 10,
-          backgroundColor: "#2196F3",
-          color: "white",
-          border: "none",
-          borderRadius: 4,
-          cursor: "pointer"
-        }}
-      >
-        Присоединиться к комнате
-      </button>
-    </div>
-  );
+import {useState} from "react";
+import {useRouter} from "next/router";
+import {v4 as uuid} from "uuid";
+import {enterRoom} from "../lib/matchallStore";
+import s from "../styles/MatchAll.module.css";
+export default function Join() {
+  const router=useRouter();
+  const [name,setName]=useState("");
+  const [code,setCode]=useState("");
+  const [pending,setPending]=useState(false);
+  const [error,setError]=useState("");
+  const fromLink=typeof router.query.code==="string"?router.query.code.toUpperCase():"";
+  async function enter(create:boolean) {
+    const roomCode=create?uuid().slice(0,6).toUpperCase():(code||fromLink).trim().toUpperCase();
+    if(!name.trim()||!/^[A-Z0-9]{6}$/.test(roomCode)) return;
+    setPending(true);setError("");
+    try {
+      const storage="matchall:"+roomCode;
+      const player={id:sessionStorage.getItem(storage)||uuid(),name:name.trim()};
+      await enterRoom(roomCode,player,create);
+      sessionStorage.setItem(storage,player.id);
+      await router.push("/room/"+roomCode);
+    } catch(e) {setError(e instanceof Error?e.message:"Не удалось открыть комнату.");}
+    finally {setPending(false);}
+  }
+  return <main className={s.shell}>
+    <div className={s.brand}>MATCH<span>ALL</span></div>
+    <section className={s.card}>
+      <div className={s.kicker}>Вход в игру</div><h1>Как тебя зовут?</h1>
+      <form className={s.stack} onSubmit={e=>{e.preventDefault();void enter(false);}}>
+        <label>Имя<input required maxLength={24} value={name} onChange={e=>setName(e.target.value)} placeholder="Твоё имя"/></label>
+        <label>Код комнаты<input maxLength={6} value={code||fromLink} onChange={e=>setCode(e.target.value.toUpperCase())} placeholder="Например, A42B1C" autoCapitalize="characters"/></label>
+        <button className={s.primary} type="submit" disabled={pending||!name.trim()||(code||fromLink).trim().length!==6}>Войти в комнату</button>
+        {!fromLink&&<button className={s.secondary} type="button" disabled={pending||!name.trim()} onClick={()=>void enter(true)}>Создать новую комнату</button>}
+        {error&&<p role="alert" className={s.error}>{error}</p>}
+      </form>
+    </section>
+  </main>;
 }
