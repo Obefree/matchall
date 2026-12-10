@@ -26,3 +26,7 @@
 .result>div,.leaderboard li{display:flex;justify-content:space-between;gap:10px}
 .result b,.leaderboard strong{color:#bcffe1}
 .leaderboard{padding:0;list-style:none;display:grid;gap:7px}
+
+.review{border:1px solid #575c88;border-radius:11px;padding:12px;margin:15px 0}
+.review summary{cursor:pointer;font-weight:800}
+.review select{width:100%;border:1px solid #666690;border-radius:9px;padding:11px 12px;color:#fff;background:#151932;font:inherit;}

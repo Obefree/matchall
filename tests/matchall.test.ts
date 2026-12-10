@@ -48,3 +48,36 @@ test("two players finish a mixed-mode game; stale submission and double advance 
   assert.equal(room.stage,"finished");
   assert.equal(applyAction(room,{type:"next",id:"h"}),room);
 });
+
+test("work wording is equivalent only in context and not opposite to none",()=>{
+ const answers={a:["вся","электрик","почтальон"],b:["любая","ткач","шахтер"],c:["каждая","инженер","врач"],d:["никакая","дворник","садовник"]};
+ const topic="Работа, которую не хочется делать";
+ assert.deepEqual(scoreRound(answers,"match",topic).a.earned,[true,false,false]);
+ assert.deepEqual(scoreRound(answers,"unique",topic).b.earned,[false,true,true]);
+ assert.equal(scoreRound(answers,"match",topic).d.points,0);
+ assert.equal(scoreRound(answers,"match","Любимый фильм").a.points,0);
+});
+test("translated titles and author decorations match without merging installments",()=>{
+ const answers={a:["Фрэнк Герберт — Дюна","Властелин колец","Маленький принц"],b:["Dune","The Lord of the Rings: The Fellowship of the Ring","Le Petit Prince (Saint-Exupéry)"],c:["Дюна: часть вторая","Мастер и Маргарита","Преступление и наказание"]};
+ const got=scoreRound(answers,"match","Любимая книга");
+ assert.deepEqual(got.a.earned,[true,false,true]);
+ assert.deepEqual(got.b.earned,[true,false,true]);
+ assert.equal(got.c.points,0);
+});
+test("manual meaning overrides recompute totals idempotently and may be undone",()=>{
+ const rng=()=>0;
+ let r=createRoom({id:"h",name:"Host"},rng);
+ r=applyAction(r,{type:"join",player:{id:"p",name:"Player"}},rng);
+ for(const id of ["h","p"]) r=applyAction(r,{type:"pick",id,topic:r.offers[id][0]},rng);
+ r=applyAction(r,{type:"begin",id:"h"},rng);
+ r=applyAction(r,{type:"submit",id:"h",roundIndex:0,answers:["железный конь","сон","сыр"]});
+ r=applyAction(r,{type:"submit",id:"p",roundIndex:0,answers:["двухколёсный друг","еда","чай"]});
+ assert.deepEqual(r.totals,{h:0,p:0});
+ const merge={type:"merge",id:"h",roundIndex:0,first:"железный конь",second:"двухколёсный друг"} as const;
+ assert.equal(applyAction(r,{...merge,id:"p"}),r);
+ r=applyAction(r,merge);
+ assert.deepEqual(r.totals,{h:1,p:1});
+ assert.equal(applyAction(r,merge),r);
+ r=applyAction(r,{type:"resetMerges",id:"h",roundIndex:0});
+ assert.deepEqual(r.totals,{h:0,p:0});
+});

@@ -41,7 +41,7 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
     if(!id)throw new GameError(401,"Войди в комнату заново.");
     const query="?code=eq."+code;
     const body=req.body??{};
-    if(req.method==="POST"&&!["create","join","begin","pick","submit","reveal","next"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
+    if(req.method==="POST"&&!["create","join","begin","pick","submit","reveal","next","merge","resetMerges"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
     for(let i=0;i<8;i++){
       const rows=await database(query);
       const row=rows?.[0];
@@ -72,7 +72,13 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
         }else if(body.type==="submit"){
           if(!Array.isArray(body.answers)||body.answers.length!==3||!body.answers.every((v:unknown)=>typeof v==="string")||!Number.isInteger(body.roundIndex))throw new GameError(400,"Нужны три ответа.");
           action={type:"submit",id,roundIndex:body.roundIndex,answers:body.answers};
-        } else action={type:body.type,id};
+        }else if(body.type==="merge"||body.type==="resetMerges"){
+          if(!Number.isInteger(body.roundIndex))throw new GameError(400,"Номер раунда не указан.");
+          if(body.type==="merge"){
+            if(typeof body.first!=="string"||typeof body.second!=="string")throw new GameError(400,"Выбери два ответа.");
+            action={type:"merge",id,roundIndex:body.roundIndex,first:body.first,second:body.second};
+          }else action={type:"resetMerges",id,roundIndex:body.roundIndex};
+        }else action={type:body.type,id};
       }
       let next:Room;
       try{next=applyAction(room,action);}catch(error){throw new GameError(409,error instanceof Error?error.message:"Действие недоступно.");}

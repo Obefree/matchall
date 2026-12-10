@@ -1,3 +1,6 @@
+import {groupsFor} from "./matchallMeaning";
+import type {Equivalence} from "./matchallMeaning";
+
 export const TOPICS = [
   "Любимый фильм", "Нелюбимый фильм", "Любимое вино или сорт винограда",
   "Любимая книга", "Книга, которую не хочется перечитывать",
@@ -42,6 +45,7 @@ export type Room = {
   rounds: Round[]; roundIndex: number; submissions: Record<string, string[]>;
   results: Record<string, { answers: string[]; earned: boolean[]; points: number }>;
   totals: Record<string, number>;
+  equivalences?: Equivalence[];
 };
 export function shuffle<T>(input: readonly T[], rng = Math.random): T[] {
   const values = [...input];
@@ -61,12 +65,13 @@ export function cleanAnswers(answers: readonly string[]) {
   if(new Set(values.map(normalize)).size!==3) throw new Error("Три ответа должны отличаться друг от друга.");
   return values;
 }
-export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode): Room["results"] {
+export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode, topic = "", merges: Equivalence[] = []): Room["results"] {
+  const keyOf=groupsFor(topic,Object.values(submissions).flat(),merges);
   const playersByAnswer=new Map<string,Set<string>>();
   for(const [id,answers] of Object.entries(submissions)) {
     for(const answer of answers) {
-      const key=normalize(answer);
-      if(!key) continue;
+      const key=keyOf(answer);
+      if(!normalize(answer)) continue;
       const ids=playersByAnswer.get(key)??new Set<string>();
       ids.add(id);
       playersByAnswer.set(key,ids);
@@ -75,8 +80,8 @@ export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode
   return Object.fromEntries(Object.entries(submissions).map(([id,answers])=>{
     const counted=new Set<string>();
     const earned=answers.map(answer=>{
-      const key=normalize(answer);
-      if(!key || counted.has(key)) return false;
+      const key=keyOf(answer);
+      if(!normalize(answer) || counted.has(key)) return false;
       counted.add(key);
       const n=playersByAnswer.get(key)?.size??0;
       return mode==="match" ? n>=2 : n===1;
@@ -96,7 +101,9 @@ export function createRoom(host: Player, rng = Math.random): Room {
 export type Action =
  | {type:"join";player:Player} | {type:"begin";id:string}
  | {type:"pick";id:string;topic:string} | {type:"submit";id:string;roundIndex:number;answers:string[]}
- | {type:"reveal";id:string} | {type:"next";id:string};
+ | {type:"reveal";id:string} | {type:"next";id:string}
+ | {type:"merge";id:string;roundIndex:number;first:string;second:string}
+ | {type:"resetMerges";id:string;roundIndex:number};
 
 export function applyAction(room: Room, action: Action, rng = Math.random): Room {
   if(action.type==="join") {
@@ -126,6 +133,22 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
     const submissions={...room.submissions,[id]:cleanAnswers(action.answers)};
     return Object.keys(submissions).length<room.players.length ? {...room,submissions} : roundResults(room,submissions);
   }
+  if(action.type==="merge"||action.type==="resetMerges") {
+    if(room.stage!=="results"||room.hostId!==id||room.roundIndex!==action.roundIndex)return room;
+    const answers=Object.values(room.submissions).flat();
+    let equivalences:Equivalence[]=[];
+    if(action.type==="merge"){
+      const {first,second}=action;
+      if(first===second||!answers.includes(first)||!answers.includes(second))throw new Error("Выбери два разных ответа из этого раунда.");
+      const prior=room.equivalences??[];
+      const keyOf=groupsFor(room.rounds[room.roundIndex].topic,answers,prior);
+      if(keyOf(first)===keyOf(second))return room;
+      equivalences=[...prior,[first,second]];
+    }
+    const totals={...room.totals};
+    for(const [player,row] of Object.entries(room.results))totals[player]=(totals[player]??0)-row.points;
+    return roundResults({...room,totals,equivalences},room.submissions);
+  }
   if(action.type==="reveal") {
     if(id!==room.hostId||room.stage!=="round") return room;
     if(!Object.keys(room.submissions).length) throw new Error("Нужен хотя бы один сданный ответ.");
@@ -133,11 +156,12 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
   }
   if(id!==room.hostId||room.stage!=="results") return room;
   if(room.roundIndex+1>=room.rounds.length) return {...room,stage:"finished"};
-  return {...room,stage:"round",roundIndex:room.roundIndex+1,submissions:{},results:{}};
+  return {...room,stage:"round",roundIndex:room.roundIndex+1,submissions:{},results:{},equivalences:[]};
 }
 
 function roundResults(room: Room, submissions: Room["submissions"]): Room {
-  const results=scoreRound(submissions,room.rounds[room.roundIndex].mode);
+  const {mode,topic}=room.rounds[room.roundIndex];
+  const results=scoreRound(submissions,mode,topic,room.equivalences);
   const totals={...room.totals};
   for(const [id,row] of Object.entries(results)) totals[id]=(totals[id]??0)+row.points;
   return {...room,stage:"results",submissions,results,totals};

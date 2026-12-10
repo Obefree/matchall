@@ -22,6 +22,24 @@ function RoundForm({pending,submit}:{pending:boolean;submit:(answers:string[])=>
     {error&&<p role="alert" className={s.error}>{error}</p>}
   </form>;
 }
+function MergeAnswers({answers,pending,merges,merge,reset}:{answers:string[];pending:boolean;merges:number;merge:(a:string,b:string)=>void;reset:()=>void}){
+  const [first,setFirst]=useState("");
+  const [second,setSecond]=useState("");
+  return <details className={s.review}>
+    <summary>Объединить одинаковые по смыслу ответы</summary>
+    <p>Если игра не узнала два варианта одного ответа, выбери их. Очки пересчитаются у всех игроков.</p>
+    <form className={s.stack} onSubmit={e=>{e.preventDefault();if(!first||!second||first===second)return;merge(first,second);setFirst("");setSecond("");}}>
+      <label>Первый ответ<select value={first} onChange={e=>setFirst(e.target.value)}>
+        <option value="">Выбери ответ</option>{answers.map(a=><option key={a} value={a}>{a}</option>)}
+      </select></label>
+      <label>Второй ответ<select value={second} onChange={e=>setSecond(e.target.value)}>
+        <option value="">Выбери ответ</option>{answers.filter(a=>a!==first).map(a=><option key={a} value={a}>{a}</option>)}
+      </select></label>
+      <button className={s.secondary} disabled={pending||!first||!second||first===second}>Объединить и пересчитать</button>
+    </form>
+    {merges>0&&<button className={s.secondary} disabled={pending} onClick={reset}>Отменить ручные объединения</button>}
+  </details>;
+}
 export default function Game() {
   const router=useRouter();
   const code=typeof router.query.roomId==="string"?router.query.roomId.toUpperCase():"";
@@ -89,6 +107,10 @@ export default function Game() {
           return <div key={p.id} className={s.result}><div><strong>{p.name}</strong><b>+{row?.points??0}</b></div>
           {row?<ul className={s.chips}>{row.answers.map((a,i)=><li className={row.earned[i]?s.earned:undefined} key={i}>{a}{row.earned[i]?" +1":""}</li>)}</ul>:<small>Нет ответа</small>}</div>;
         })}</div>
+        {isHost&&Object.values(room.results).flatMap(row=>row.answers).length>1&&
+          <MergeAnswers key={room.roundIndex} answers={[...new Set(Object.values(room.results).flatMap(row=>row.answers))]} pending={pending} merges={room.equivalences?.length??0}
+            merge={(first,second)=>void send({type:"merge",id,roundIndex:room.roundIndex,first,second})}
+            reset={()=>void send({type:"resetMerges",id,roundIndex:room.roundIndex})}/>}
         {isHost?<button className={s.primary} disabled={pending} onClick={()=>void send({type:"next",id})}>{room.roundIndex+1===room.rounds.length?"Подвести итоги":"Следующий раунд"}</button>:<p>Ждём ведущего.</p>}
       </>:<>
         <div className={s.kicker}>Итоги партии</div><h1>Кто набрал больше?</h1>
