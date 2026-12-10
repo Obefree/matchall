@@ -66,3 +66,5 @@
 .phaseRecap>div{border:1px solid #5b628e;border-radius:11px;background:#282c51;padding:9px;display:grid;gap:3px;color:#dedbf2;font-size:.84rem;overflow-wrap:anywhere}
 .phaseRecap strong{color:#d3bcff;font-size:1.75rem;line-height:1;font-variant-numeric:tabular-nums}
 .phaseRecap>div+div strong{color:#8af1cf}
+
+.roundSettingsNext{margin-top:16px}

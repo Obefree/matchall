@@ -103,6 +103,10 @@ export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode
 }
 export const MIN_ROUNDS = 2;
 export const MAX_ROUNDS = 20;
+export const MAX_UNIQUE_ROUNDS = 10;
+export function isUniqueRoundCount(count:unknown):count is number {
+  return typeof count==="number"&&Number.isInteger(count)&&count>=0&&count<=MAX_UNIQUE_ROUNDS;
+}
 export const MAX_TOPIC_LENGTH = 80;
 export function defaultRoundCount(playerCount:number) {
   return Math.min(10,Math.max(MIN_ROUNDS,playerCount));
@@ -128,20 +132,34 @@ function cleanTopic(topic:string) {
 }
 export function matchPhaseSize(count:number) { return Math.ceil(count/2); }
 
-export function buildRounds(picks: Record<string,string>, count:number, rng = Math.random): Round[] {
-  if(!isRoundCount(count))throw new Error("Выбери от 2 до 20 раундов.");
-  const matchCount=matchPhaseSize(count);
-  const nominated=uniqueTopics(Object.values(picks));
-  const kept=shuffle(nominated,rng).slice(0,matchCount);
-  const known=new Set(nominated.map(normalize));
-  const backup=kept.length<matchCount?shuffle(TOPICS.filter(t=>!known.has(normalize(t))),rng).slice(0,matchCount-kept.length):[];
-  const topics=backup.length?shuffle([...kept,...backup],rng):kept;
+export function buildRounds(
+  picks:Record<string,string>, count:number, rng=Math.random,
+  uniqueRoundCount?:number, customIds:ReadonlySet<string>=new Set(),
+):Round[] {
+  if(!isRoundCount(count))throw new Error("Выбери от 2 до 20 раундов на совпадения.");
+  if(uniqueRoundCount!==undefined&&!isUniqueRoundCount(uniqueRoundCount))throw new Error("Выбери от 0 до 10 раундов на уникальность.");
+  // Older clients sent one total. New clients send both counts independently.
+  const matchCount=uniqueRoundCount===undefined?matchPhaseSize(count):count;
+  const uniqueCount=uniqueRoundCount??count-matchCount;
+  const entries=Object.entries(picks);
+  const own=uniqueTopics(entries.filter(([id])=>customIds.has(id)).map(([,topic])=>topic));
+  const first=shuffle(own,rng)[0];
+  const known=new Set(Object.values(picks).map(normalize));
+  const ownKeys=new Set(own.map(normalize));
+  const nominated=uniqueTopics(entries.filter(([id])=>!customIds.has(id)).map(([,topic])=>topic))
+    .filter(topic=>!ownKeys.has(normalize(topic)));
+  const remaining=matchCount-(first?1:0);
+  const kept=shuffle(nominated,rng).slice(0,remaining);
+  const fallback=TOPICS.filter(t=>!known.has(normalize(t)));
+  const backup=kept.length<remaining?shuffle(fallback,rng).slice(0,remaining-kept.length):[];
+  // A handwritten topic can enter the first matching round only.
+  const topics=[...(first?[first]:[]),...(backup.length?shuffle([...kept,...backup],rng):kept)];
   const openKeys=new Set(topics.map(normalize));
   const shuffled=shuffle(UNIQUE_TOPICS,rng);
   const pools=[...shuffled.filter(topic=>!openKeys.has(normalize(topic))),...shuffled.filter(topic=>openKeys.has(normalize(topic)))];
   return [
     ...topics.map((topic):Round=>({topic,mode:"match"})),
-    ...pools.slice(0,count-matchCount).map((topic):Round=>({topic,mode:"unique"})),
+    ...pools.slice(0,uniqueCount).map((topic):Round=>({topic,mode:"unique"})),
   ];
 }
 export function createRoom(host: Player, rng = Math.random): Room {
@@ -149,7 +167,7 @@ export function createRoom(host: Player, rng = Math.random): Room {
     roundIndex:0,submissions:{},results:{},totals:{[host.id]:0}};
 }
 export type Action =
- | {type:"join";player:Player} | {type:"begin";id:string;roundCount?:number}
+ | {type:"join";player:Player} | {type:"begin";id:string;roundCount?:number;uniqueRoundCount?:number}
  | {type:"pick";id:string;topic:string;custom?:boolean} | {type:"submit";id:string;roundIndex:number;answers:string[]}
  | {type:"reveal";id:string} | {type:"next";id:string} | {type:"resume";id:string}
  | {type:"merge";id:string;roundIndex:number;first:string;second:string}
@@ -173,7 +191,10 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
     if(room.hostId!==id||room.stage!=="lobby") return room;
     if(room.players.length<2) throw new Error("Нужны хотя бы два игрока.");
     if(Object.keys(room.picks).length<room.players.length) throw new Error("Подожди, пока каждый выберет одну тему.");
-    return {...room,rounds:buildRounds(room.picks,action.roundCount??defaultRoundCount(room.players.length),rng),stage:"round",phasePlan:1,matchConnections:[]};
+    const customIds=new Set(Object.entries(room.picks)
+      .filter(([id,topic])=>!room.offers[id]?.includes(topic)).map(([id])=>id));
+    const rounds=buildRounds(room.picks,action.roundCount??defaultRoundCount(room.players.length),rng,action.uniqueRoundCount,customIds);
+    return {...room,rounds,stage:"round",phasePlan:1,matchConnections:[]};
   }
   if(action.type==="pick") {
     if(room.stage!=="lobby"||room.picks[id]) return room;

@@ -1,6 +1,6 @@
 import type {NextApiRequest,NextApiResponse} from "next";
 import {createHash} from "node:crypto";
-import {applyAction, createRoom, refreshScoring, isRoundCount} from "../../lib/matchall";
+import {applyAction, createRoom, refreshScoring, isRoundCount, isUniqueRoundCount} from "../../lib/matchall";
 import type {Action,Room} from "../../lib/matchall";
 
 export const config={api:{bodyParser:{sizeLimit:"5kb"}}};
@@ -69,7 +69,8 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
         if(body.type==="begin"){
           if(room.hostId!==id)throw new GameError(403,"Только ведущий может начать партию.");
           if(body.roundCount!==undefined&&!isRoundCount(body.roundCount))throw new GameError(400,"Выбери от 2 до 20 раундов.");
-          action={type:"begin",id,roundCount:body.roundCount};
+          if(body.uniqueRoundCount!==undefined&&!isUniqueRoundCount(body.uniqueRoundCount))throw new GameError(400,"Выбери от 0 до 10 раундов на уникальность.");
+          action={type:"begin",id,roundCount:body.roundCount,uniqueRoundCount:body.uniqueRoundCount};
         }else if(body.type==="pick"){
           if(typeof body.topic!=="string"||(body.custom!==undefined&&typeof body.custom!=="boolean"))throw new GameError(400,"Сначала выбери или введи тему.");
           action={type:"pick",id,topic:body.topic,custom:body.custom};

@@ -226,3 +226,40 @@ test("curated free-text rounds recognize equivalence without a small list of des
  assert.deepEqual(result.a.earned,[true,false,true]);
  assert.deepEqual(result.b.earned,[true,false,true]);
 });
+
+test("host sets independent match and unique counts; handwritten themes appear only in the opening round",()=>{
+ const rng=()=>0.23;
+ let room=createRoom({id:"a",name:"A"},rng);
+ room=applyAction(room,{type:"join",player:{id:"b",name:"B"}},rng);
+ room=applyAction(room,{type:"join",player:{id:"c",name:"C"}},rng);
+ room=applyAction(room,{type:"pick",id:"a",topic:"Свой вариант A",custom:true},rng);
+ room=applyAction(room,{type:"pick",id:"b",topic:"Свой вариант Б",custom:true},rng);
+ const suggested=room.offers.c[0];
+ room=applyAction(room,{type:"pick",id:"c",topic:suggested},rng);
+ for(const count of [-1,11,0.5,NaN])assert.throws(()=>applyAction(room,{type:"begin",id:"a",roundCount:20,uniqueRoundCount:count},rng),/0 до 10/);
+ const playing=applyAction(room,{type:"begin",id:"a",roundCount:20,uniqueRoundCount:10},rng);
+ assert.equal(playing.rounds.length,30);
+ assert.equal(new Set(playing.rounds.map(r=>r.topic)).size,30);
+ assert.equal(playing.rounds.filter(r=>r.mode==="match").length,20);
+ assert.ok(playing.rounds.slice(20).every(r=>r.mode==="unique"));
+ assert.ok(["Свой вариант A","Свой вариант Б"].includes(playing.rounds[0].topic));
+ assert.ok(playing.rounds.slice(1).some(r=>r.topic===suggested));
+ assert.ok(playing.rounds.slice(1).every(r=>!r.topic.startsWith("Свой вариант")));
+ const onlyMatch=applyAction(room,{type:"begin",id:"a",roundCount:3,uniqueRoundCount:0},rng);
+ assert.deepEqual(onlyMatch.rounds.map(r=>r.mode),["match","match","match"]);
+});
+
+test("zero unique rounds completes the game without an intermission",()=>{
+ let room=createRoom({id:"a",name:"A"});
+ room=applyAction(room,{type:"join",player:{id:"b",name:"B"}});
+ for(const id of ["a","b"])room=applyAction(room,{type:"pick",id,topic:room.offers[id][0]});
+ room=applyAction(room,{type:"begin",id:"a",roundCount:2,uniqueRoundCount:0});
+ for(let roundIndex=0;roundIndex<2;roundIndex++){
+   for(const id of ["a","b"])room=applyAction(room,{type:"submit",id,roundIndex,answers:["Чай","Лес","Песня"]});
+   assert.equal(room.stage,"results");
+   room=applyAction(room,{type:"next",id:"a"});
+   assert.equal(room.stage,roundIndex===0?"round":"finished");
+ }
+ assert.deepEqual(room.totals,{a:6,b:6});
+ assert.equal(room.matchConnections!.length,2);
+});

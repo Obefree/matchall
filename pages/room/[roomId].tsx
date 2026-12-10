@@ -3,7 +3,7 @@ import {useRouter} from "next/router";
 import Link from "next/link";
 import {actInRoom,watchRoom} from "../../lib/matchallStore";
 import MatchConnections from "../../components/MatchConnections";
-import {cleanAnswers,defaultRoundCount,matchPhaseSize,MIN_ROUNDS,MAX_ROUNDS,MAX_TOPIC_LENGTH} from "../../lib/matchall";
+import {cleanAnswers,defaultRoundCount,MIN_ROUNDS,MAX_ROUNDS,MAX_UNIQUE_ROUNDS,MAX_TOPIC_LENGTH} from "../../lib/matchall";
 import type {Action,Room} from "../../lib/matchall";
 import s from "../../styles/MatchAll.module.css";
 
@@ -25,12 +25,12 @@ function RoundForm({pending,curatedTopic,submit}:{pending:boolean;curatedTopic?:
 }
 function RoundMarker({room}:{room:Room}){
   const round=room.rounds[room.roundIndex];
-  const phaseSize=room.phasePlan?matchPhaseSize(room.rounds.length):0;
+  const phaseSize=room.phasePlan?room.rounds.filter(item=>item.mode==="match").length:0;
   const first=round.mode==="match";
   const middle=room.stage==="midpoint";
   const name=first?"Совпадения":"Уникальные";
   return <div className={s.roundMarker} data-mode={round.mode}>
-    {room.phasePlan&&<ol className={s.phaseTrack} aria-label="Этапы партии">
+    {room.phasePlan&&phaseSize<room.rounds.length&&<ol className={s.phaseTrack} aria-label="Этапы партии">
       <li data-state={middle||!first?"done":"current"} aria-current={first&&!middle?"step":undefined}>1. Совпадения</li>
       <li data-state={!first?"current":"later"} aria-current={!first?"step":undefined}>2. Уникальные</li>
     </ol>}
@@ -84,11 +84,12 @@ export default function Game() {
   const [error,setError]=useState("");
   const [copied,setCopied]=useState(false);
   const [roundCount,setRoundCount]=useState<number|null>(null);
+  const [uniqueRoundCount,setUniqueRoundCount]=useState<number|null>(null);
   const [customTopic,setCustomTopic]=useState("");
   useEffect(()=>{
     if(!/^[A-Z0-9]{6}$/.test(code)){if(code)setLoaded(true);return;}
     setId(sessionStorage.getItem("matchall:"+code));
-    setRoundCount(null);setCustomTopic("");
+    setRoundCount(null);setUniqueRoundCount(null);setCustomTopic("");
     try {
       return watchRoom(code,data=>{setRoom(previous=>!previous||!data||(previous.revision??0)<=(data.revision??0)?data:previous);setLoaded(true);},e=>{setError(e.message);setLoaded(true);});
     } catch (e) {setError((e as Error).message);setLoaded(true);}
@@ -106,6 +107,8 @@ export default function Game() {
   const isHost=!!id&&room?.hostId===id;
   const round=room?.rounds[room.roundIndex];
   const selectedRounds=roundCount??defaultRoundCount(room?.players.length??0);
+  const selectedUnique=uniqueRoundCount??Math.floor(defaultRoundCount(room?.players.length??0)/2);
+  const matchRounds=room?.rounds.filter(item=>item.mode==="match").length??0;
   const submitted=room?Object.keys(room.submissions).length:0;
   const atHalf=!!room?.phasePlan&&round?.mode==="match"&&room?.rounds[room.roundIndex+1]?.mode==="unique";
   return <main className={s.shell}>
@@ -122,18 +125,21 @@ export default function Game() {
         <button className={s.secondary} onClick={()=>void copy()}>{copied?"Ссылка скопирована":"Скопировать приглашение"}</button>
         <ul className={s.chips}>{room.players.map(p=><li key={p.id}>{p.name}{p.id===room.hostId?" · ведущий":""}{room.picks[p.id]?" ✓":""}</li>)}</ul>
         <div className={s.kicker}>Темы выбраны · {Object.keys(room.picks).length} из {room.players.length}</div>
-        {room.picks[id]?<p>Твоя тема для совпадений: <strong>{room.picks[id]}</strong></p>:
-          <><h2>Выбери тему или предложи свою</h2><p>Предложенные темы идут в этап совпадений. Для уникальных игра берёт темы с понятными границами.</p>
+        {room.picks[id]?<p>Твоя предложенная тема: <strong>{room.picks[id]}</strong></p>:
+          <><h2>Выбери тему или предложи свою</h2><p>Своя тема может попасть только в первый раунд. Если напишут несколько игроков, игра выберет одну случайно.</p>
           <div className={s.stack}>{room.offers[id]?.map(topic=><button key={topic} className={s.choice} disabled={pending} onClick={()=>void send({type:"pick",id,topic})}>{topic}</button>)}</div>
           <form className={s.stack} onSubmit={e=>{e.preventDefault();if(!pending&&customTopic.trim())void send({type:"pick",id,topic:customTopic,custom:true});}}>
             <label>Своя тема<input maxLength={MAX_TOPIC_LENGTH} required placeholder="Например, что взять на Марс?" value={customTopic} onChange={e=>setCustomTopic(e.target.value)}/></label>
             <button type="submit" className={s.secondary} disabled={pending||!customTopic.trim()}>Выбрать свою тему</button>
           </form></>}
-        {isHost?<form className={s.roundSettings} onSubmit={e=>{e.preventDefault();if(!pending&&room.players.length>=2&&Object.keys(room.picks).length>=room.players.length)void send({type:"begin",id,roundCount:selectedRounds});}}>
-          <div className={s.roundHeading}><label htmlFor="round-count">Количество раундов</label><output htmlFor="round-count">{selectedRounds}</output></div>
+        {isHost?<form className={s.roundSettings} onSubmit={e=>{e.preventDefault();if(!pending&&room.players.length>=2&&Object.keys(room.picks).length>=room.players.length)void send({type:"begin",id,roundCount:selectedRounds,uniqueRoundCount:selectedUnique});}}>
+          <div className={s.roundHeading}><label htmlFor="round-count">Раунды на совпадения</label><output htmlFor="round-count">{selectedRounds}</output></div>
           <input type="range" id="round-count" min={MIN_ROUNDS} max={MAX_ROUNDS} step={1} value={selectedRounds} disabled={pending} onChange={e=>setRoundCount(Number(e.target.value))} aria-describedby="round-count-note"/>
           <div className={s.rangeLimits} aria-hidden="true"><span>{MIN_ROUNDS}</span><span>{MAX_ROUNDS}</span></div>
-          <p id="round-count-note">{matchPhaseSize(selectedRounds)} на совпадения · {selectedRounds-matchPhaseSize(selectedRounds)} на уникальность. Если предложений не хватит, игра добавит темы.</p>
+          <div className={s.roundSettingsNext}><div className={s.roundHeading}><label htmlFor="unique-round-count">Раунды на уникальность</label><output htmlFor="unique-round-count">{selectedUnique}</output></div>
+          <input type="range" id="unique-round-count" min={0} max={MAX_UNIQUE_ROUNDS} step={1} value={selectedUnique} disabled={pending} onChange={e=>setUniqueRoundCount(Number(e.target.value))} aria-describedby="round-count-note"/>
+          <div className={s.rangeLimits} aria-hidden="true"><span>0</span><span>{MAX_UNIQUE_ROUNDS}</span></div></div>
+          <p id="round-count-note" role="status">Всего раундов: {selectedRounds+selectedUnique}.{selectedUnique===0?" Второго этапа не будет.":""}</p>
           <button type="submit" className={s.primary} disabled={pending||room.players.length<2||Object.keys(room.picks).length<room.players.length}>Начать партию</button>
         </form>:
           <p>Ведущий начнёт партию, когда все выберут темы.</p>}
@@ -175,8 +181,8 @@ export default function Game() {
         <h1>Промежуточный итог</h1>
         <p>Совпадения сыграны. Дальше темы с понятными границами, но ответы вы придумываете сами. Балл за ответ, который не повторился у других.</p>
         <div className={s.phaseRecap} aria-label="Раунды по этапам">
-          <div><strong>{matchPhaseSize(room.rounds.length)}</strong><span>Раундов на совпадения сыграно</span></div>
-          <div><strong>{room.rounds.length-matchPhaseSize(room.rounds.length)}</strong><span>Раундов на уникальность впереди</span></div>
+          <div><strong>{matchRounds}</strong><span>Раундов на совпадения сыграно</span></div>
+          <div><strong>{room.rounds.length-matchRounds}</strong><span>Раундов на уникальность впереди</span></div>
         </div>
         <Leaderboard room={room}/>
         <MatchConnections players={room.players} rounds={room.matchConnections??[]} viewerId={id}/>
@@ -184,6 +190,8 @@ export default function Game() {
       </>:<>
         <div className={s.kicker}>Итоги партии</div><h1>Кто набрал больше?</h1>
         <Leaderboard room={room}/>
+        {room.rounds.every(item=>item.mode==="match")&&!!room.matchConnections?.length&&
+          <MatchConnections players={room.players} rounds={room.matchConnections} viewerId={id}/>}
         <Link href="/join" className={s.primary}>Новая игра</Link>
       </>}
     </section>
