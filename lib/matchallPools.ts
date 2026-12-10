@@ -16,7 +16,21 @@ const heights="1|1 этаж|первый;2|2 этаж|второй;3|3 этаж|
 const cars="тойота|toyota;фольксваген|volkswagen|vw|фольц;бмв|bmw;мерседес|mercedes|mercedes benz|мерседес бенц;ауди|audi;шкода|skoda;рено|renault;пежо|peugeot;ситроен|citroen;вольво|volvo;хонда|honda;хендай|хендэ|хюндай|hyundai;киа|kia;мазда|mazda;ниссан|nissan;митсубиси|mitsubishi;сузуки|suzuki;ford|форд;лада|ваз|lada;порше|porsche";
 const countries="россия|рф|российская федерация|russia|russian federation;сша|usa|us|америка|united states|соединенные штаты америки;великобритания|соединенное королевство|uk|united kingdom;чехия|чешская республика|czechia|czech republic;южная корея|республика корея|south korea|korea republic of;оаэ|uae|объединенные арабские эмираты|united arab emirates;турция|turkey|türkiye;нидерланды|голландия|netherlands|holland;китай|кнр|china;новая зеландия|new zealand;германия|германию|фрг|germany;греция|грецию|greece;испания|испанию|spain;италия|италию|italy;япония|японию|japan;грузия|грузию|georgia;франция|францию|france;словения|словению|slovenia;австрия|австрию|austria";
 
-type Rule={topic:string;kind:"month"|"vowel"|"exact"|"car"|"country";keys?:string};
+const chineseZodiac="крыса|мышь|rat;бык|вол|ox;тигр|tiger;кролик|заяц|rabbit;дракон|dragon;змея|snake;лошадь|конь|horse;коза|овца|баран|goat|sheep;обезьяна|monkey;петух|rooster;собака|пёс|dog;свинья|кабан|pig";
+const summer="настольный теннис|пинг понг|table tennis;спортивное скалолазание|скалолазание|sport climbing;стрельба из лука|archery;прыжки в воду|diving;художественная гимнастика|rhythmic gymnastics;спортивная гимнастика|artistic gymnastics;пляжный волейбол|beach volleyball;баскетбол 3x3|баскетбол 3х3|баскетбол 3 на 3|3x3 basketball";
+const winter="хоккей с шайбой|хоккей|ice hockey;кёрлинг|curling;лыжные гонки|беговые лыжи|cross country skiing;горнолыжный спорт|горные лыжи|alpine skiing;лыжное двоеборье|северное двоеборье|nordic combined;прыжки на лыжах с трамплина|прыжки с трамплина|ski jumping;фигурное катание|figure skating;санный спорт|luge;конькобежный спорт|speed skating;шорт трек|short track;сноуборд|сноубординг|snowboarding;биатлон|biathlon;бобслей|bobsleigh;скелетон|skeleton;лыжный фристайл|фристайл|freestyle skiing;ски альпинизм|ski mountaineering";
+
+export const SHARED_TOPICS = [
+  ["Страна, куда хочется поехать","Страны мира"],
+  ["Летняя олимпийская дисциплина, которую хочется попробовать","Дисциплины летних Олимпийских игр"],
+  ["Зимняя олимпийская дисциплина, которую хочется попробовать","Дисциплины зимних Олимпийских игр"],
+] as const;
+const sharedByMatchTitle=new Map<string,string>(SHARED_TOPICS);
+export function sharedTopicKey(topic:string){
+  return sharedByMatchTitle.get(topic)??topic;
+}
+
+type Rule={topic:string;kind:"month"|"vowel"|"letter"|"exact"|"car"|"country"|"open";keys?:string};
 const rules:Rule[]=[
   {topic:"Месяцы года",kind:"month"},
   {topic:"Дни недели",kind:"exact",keys:weekday},
@@ -33,9 +47,33 @@ const rules:Rule[]=[
   {topic:"Этажи девятиэтажного дома",kind:"exact",keys:heights},
   {topic:"Страны мира",kind:"country",keys:countries},
   {topic:"Марки автомобилей",kind:"car",keys:cars},
+  {topic:"Буквы русского алфавита",kind:"letter",keys:"абвгдеёжзийклмнопрстуфхцчшщъыьэюя"},
+  {topic:"Буквы английского алфавита",kind:"letter",keys:"abcdefghijklmnopqrstuvwxyz"},
+  {topic:"Животные китайского зодиака",kind:"exact",keys:chineseZodiac},
+  {topic:"Цвета и оттенки",kind:"open"},
+  {topic:"Химические элементы",kind:"open"},
+  {topic:"Созвездия",kind:"open"},
+  {topic:"Валюты мира",kind:"open"},
+  {topic:"Столицы европейских стран",kind:"open"},
+  {topic:"Дисциплины летних Олимпийских игр",kind:"open",keys:summer},
+  {topic:"Дисциплины зимних Олимпийских игр",kind:"open",keys:winter},
+  {topic:"Музыкальные инструменты",kind:"open"},
+  {topic:"Породы собак",kind:"open"},
+  {topic:"Фрукты",kind:"open"},
+  {topic:"Пряности и специи",kind:"open"},
+  {topic:"Виды пасты",kind:"open"},
+  {topic:"Сыры",kind:"open"},
+  {topic:"Виды выпечки",kind:"open"},
+  {topic:"Модели автомобилей",kind:"open"},
+  {topic:"Танцевальные стили",kind:"open"},
+  {topic:"Языки мира",kind:"open"},
+  {topic:"Имена греческих богов и богинь",kind:"open"},
+  {topic:"Музыкальные жанры",kind:"open"},
+  {topic:"Породы кошек",kind:"open"},
 ];
-
-export const UNIQUE_TOPICS=rules.map(r=>r.topic);
+// Keep retired rules for parties created before the topic update.
+const retiredUnique=new Set(["Дни недели","Цвета радуги","Планеты Солнечной системы","Названия нот без диезов и бемолей","Стороны света, включая промежуточные","Шахматные фигуры, включая пешку","Материки","Гласные буквы русского алфавита","Основные знаки римской записи чисел","Этажи девятиэтажного дома"]);
+export const UNIQUE_TOPICS=rules.filter(r=>!retiredUnique.has(r.topic)).map(r=>r.topic);
 const ruleMap=new Map(rules.map(r=>[r.topic,r]));
 const aliasCache=new Map<string,Map<string,string>>();
 function aliasMap(rule:Rule){
@@ -63,7 +101,7 @@ function aliasMap(rule:Rule){
 }
 /** Private recognition rules, not a list displayed to players. Rare real countries and brands remain open to host review. */
 export function curatedAnswer(topic:string, raw:string):string|null {
- const rule=ruleMap.get(topic);
+ const rule=ruleMap.get(sharedTopicKey(topic));
  if(!rule)return raw;
  const key=surface(raw);
  if(!key||meaningKey(topic,raw)==="quantifier:all")return null;
@@ -71,9 +109,13 @@ export function curatedAnswer(topic:string, raw:string):string|null {
    const mark=meaningKey("месяц",raw);
    return mark.startsWith("month:")?months[Number(mark.slice(6))]??null:null;
  }
+ if(rule.kind==="letter"){
+   const letter=raw.trim().toLowerCase().normalize("NFC");
+   return [...letter].length===1&&rule.keys?.includes(letter)?"буква "+letter.codePointAt(0):null;
+ }
  if(rule.kind==="vowel"){
    const letter=aliasMap(rule).get(raw.trim().toLowerCase().normalize("NFC"));
    return letter?"буква "+letter.codePointAt(0):null;
  }
- return aliasMap(rule).get(key)??(rule.kind==="country"||rule.kind==="car"?key:null);
+ return aliasMap(rule).get(key)??(rule.kind==="country"||rule.kind==="car"||rule.kind==="open"?key:null);
 }

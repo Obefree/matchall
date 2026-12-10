@@ -1,39 +1,35 @@
-import {UNIQUE_TOPICS,curatedAnswer} from "./matchallPools";
+import {UNIQUE_TOPICS,SHARED_TOPICS,sharedTopicKey,curatedAnswer} from "./matchallPools";
 import {groupsFor} from "./matchallMeaning";
 import type {Equivalence} from "./matchallMeaning";
 
 export const TOPICS = [
-  "Любимый фильм", "Нелюбимый фильм", "Любимое вино или сорт винограда",
-  "Любимая книга", "Книга, которую не хочется перечитывать",
-  "Любимый месяц года", "Самый нелюбимый месяц года", "Любимый сериал",
-  "Нелюбимый жанр кино", "Любимый мультфильм", "Любимая песня", "Любимый музыкант",
+  "Любимый фильм", "Любимое вино или сорт винограда", "Любимая книга",
+  "Любимый месяц года", "Любимый сериал", "Нелюбимый жанр кино",
+  "Любимый мультфильм", "Любимая песня", "Любимый музыкант",
   "Песня, которую хочется переключить", "Любимое блюдо", "Блюдо, которое не закажешь",
-  "Любимый десерт", "Любимый фрукт", "Нелюбимый овощ", "Любимый напиток без алкоголя",
-  "Любимый вкус мороженого", "Любимая пицца", "Что взять на пикник",
-  "Любимый город", "Место для отпуска мечты", "Куда не хочется возвращаться",
-  "Любимый праздник", "Любимая настольная игра", "Любимая видеоигра",
-  "Игра, в которую не хочется играть", "Любимый вид спорта", "Любимое хобби",
-  "Хобби, которое не хочется пробовать", "Любимое животное", "Животное, которого боишься",
+  "Любимый десерт", "Любимый фрукт", "Нелюбимый овощ",
+  "Любимый напиток без алкоголя", "Любимый вкус мороженого", "Любимая пицца",
+  "Что взять на пикник", "Любимый город", "Место для отпуска мечты",
+  "Куда не хочется возвращаться", "Любимый праздник", "Любимая настольная игра",
+  "Любимая видеоигра", "Игра, в которую не хочется играть", "Любимый вид спорта",
+  "Любимое хобби", "Любимое животное", "Животное, которого боишься",
   "Любимый цвет", "Цвет, который не стал бы носить", "Любимый запах",
   "Самый неприятный запах", "Любимое время суток", "Любимая погода",
-  "Погода, в которую не хочется выходить", "Любимое место для прогулки",
-  "Любимая сладость из детства", "Любимый школьный предмет", "Нелюбимый школьный предмет",
-  "Суперспособность мечты", "Вещь, которую возьмёшь на необитаемый остров",
-  "Что обязательно взять в поездку", "Самая бесполезная вещь в чемодане",
-  "Любимое утреннее занятие", "Первое, что делаешь в выходной",
-  "Что портит вечеринку", "Что делает вечеринку лучше", "Что лучше всего подарить другу",
-  "Самый неудачный подарок", "Профессия мечты в детстве", "Работа, которую не хочется делать",
-  "Любимый вымышленный герой", "Любимый злодей", "Вымышленный мир, где хочется побывать",
-  "Вымышленный мир, где точно не хочется жить", "Любимая песня для караоке",
-  "Что раздражает в кинотеатре", "Чем заняться в дождливый день",
-  "Что всегда найдётся на кухне", "Что не стоит добавлять в салат",
+  "Любимое место для прогулки", "Любимая сладость из детства", "Любимый школьный предмет",
+  "Нелюбимый школьный предмет", "Суперспособность мечты", "Вещь, которую возьмёшь на необитаемый остров",
+  "Что обязательно взять в поездку", "Самая бесполезная вещь в чемодане", "Любимое утреннее занятие",
+  "Первое, что делаешь в выходной", "Что портит вечеринку", "Что делает вечеринку лучше",
+  "Что лучше всего подарить другу", "Самый неудачный подарок", "Профессия мечты в детстве",
+  "Работа, которую не хочется делать", "Любимый вымышленный герой", "Любимый злодей",
+  "Вымышленный мир, где хочется побывать", "Любимая песня для караоке", "Что раздражает в кинотеатре",
+  "Чем заняться в дождливый день", "Что всегда найдётся на кухне", "Что не стоит добавлять в салат",
   "Что купить в пекарне", "Любимый соус", "Необычная начинка для пиццы",
   "Назови марку машины", "Назови музыкальный инструмент", "Назови морское животное",
   "Что можно увидеть в лесу", "Назови домашнее растение", "Что легко забыть дома",
-  "Назови страну, известную своей кухней", "Назови вещь, которая бывает красной",
-  "Любимое слово", "Фраза, которую не хочется слышать утром", "Назови персонажа из сказки",
-  "Назови фильм, который можно пересматривать", "Назови блюдо на завтрак",
-  "Что не стоит делать на первом свидании", "Назови предмет, который издаёт громкий звук"
+  "Назови вещь, которая бывает красной", "Любимое слово", "Назови персонажа из сказки",
+  "Назови фильм, который можно пересматривать", "Назови блюдо на завтрак", "Что не стоит делать на первом свидании",
+  "Назови предмет, который издаёт громкий звук",
+  ...SHARED_TOPICS.map(([match])=>match),
 ] as const;
 
 export type RoundMode = "match" | "unique";
@@ -70,16 +66,19 @@ export function normalize(value: string) {
 export function cleanAnswers(answers: readonly string[], curatedTopic = "") {
   const values=answers.map(a=>a.trim());
   if(values.length!==3 || values.some(a=>!normalize(a)||a.length>80)) throw new Error("Заполни все три ответа (до 80 символов каждый).");
-  const distinctKey=curatedTopic==="Гласные буквы русского алфавита"
+  const distinctKey=curatedTopic==="Гласные буквы русского алфавита"||curatedTopic==="Буквы русского алфавита"
     ? (value:string)=>value.normalize("NFC").toLowerCase()
     : normalize;
   if(new Set(values.map(distinctKey)).size!==3) throw new Error("Три ответа должны отличаться друг от друга.");
   return values;
 }
+function answerKeys(topic:string, answers:string[], merges:Equivalence[], curated=false){
+  const valueOf=(value:string)=>curated||sharedTopicKey(topic)!==topic?curatedAnswer(topic,value)??value:value;
+  const grouped=groupsFor(topic,answers.map(valueOf),merges.map(([a,b])=>[valueOf(a),valueOf(b)]));
+  return (answer:string)=>grouped(valueOf(answer));
+}
 export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode, topic = "", merges: Equivalence[] = [], curated = false): Room["results"] {
-  const valueOf=(value:string)=>curated?curatedAnswer(topic,value)??value:value;
-  const grouped=groupsFor(topic,Object.values(submissions).flat().map(valueOf),merges.map(([a,b])=>[valueOf(a),valueOf(b)]));
-  const keyOf=(answer:string)=>grouped(valueOf(answer));
+  const keyOf=answerKeys(topic,Object.values(submissions).flat(),merges,curated);
   const playersByAnswer=new Map<string,Set<string>>();
   for(const [id,answers] of Object.entries(submissions)) {
     for(const answer of answers) {
@@ -155,7 +154,7 @@ export function buildRounds(
   const backup=kept.length<remaining?shuffle(fallback,rng).slice(0,remaining-kept.length):[];
   // A handwritten topic can enter the first matching round only.
   const topics=[...(first?[first]:[]),...(backup.length?shuffle([...kept,...backup],rng):kept)];
-  const openKeys=new Set(topics.map(normalize));
+  const openKeys=new Set(topics.map(t=>normalize(sharedTopicKey(t))));
   const shuffled=shuffle(UNIQUE_TOPICS,rng);
   const pools=[...shuffled.filter(topic=>!openKeys.has(normalize(topic))),...shuffled.filter(topic=>openKeys.has(normalize(topic)))];
   return [
@@ -233,7 +232,7 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
           throw new Error("Выбери совпавший ответ другого игрока.");
         }
         const answers=Object.values(room.submissions).flat();
-        const keyOf=groupsFor(room.rounds[room.roundIndex].topic,answers,[...(room.equivalences??[]),...pointMerges]);
+        const keyOf=answerKeys(room.rounds[room.roundIndex].topic,answers,[...(room.equivalences??[]),...pointMerges]);
         if(keyOf(first)!==keyOf(second))pointMerges=[...pointMerges,[first,second]];
         pointOverrides[partner.playerId]={...prior[partner.playerId],[partner.answerIndex]:true};
       }
@@ -248,7 +247,8 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
       const {first,second}=action;
       if(first===second||!answers.includes(first)||!answers.includes(second))throw new Error("Выбери два разных ответа из этого раунда.");
       const prior=room.equivalences??[];
-      const keyOf=groupsFor(room.rounds[room.roundIndex].topic,answers,prior);
+      const current=room.rounds[room.roundIndex];
+      const keyOf=answerKeys(current.topic,answers,prior,!!room.phasePlan&&current.mode==="unique");
       if(keyOf(first)===keyOf(second))return room;
       equivalences=[...prior,[first,second]];
     }
@@ -299,7 +299,7 @@ function roundResults(room: Room, submissions: Room["submissions"]): Room {
   }
   let matchConnections=room.matchConnections;
   if(mode==="match"&&room.phasePlan){
-    const keyOf=groupsFor(topic,Object.values(submissions).flat(),merges);
+    const keyOf=answerKeys(topic,Object.values(submissions).flat(),merges);
     const tokens=new Map<string,string>();
     const row=Object.fromEntries(Object.entries(submissions).map(([id,answers])=>{
       const keys=[...new Set(answers.filter((_,i)=>results[id].earned[i]).map(keyOf))];

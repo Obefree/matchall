@@ -1,7 +1,7 @@
 import test from "node:test";
-import {UNIQUE_TOPICS,curatedAnswer} from "../lib/matchallPools";
+import {UNIQUE_TOPICS,SHARED_TOPICS,curatedAnswer} from "../lib/matchallPools";
 import assert from "node:assert/strict";
-import {createRoom,applyAction,scoreRound,cleanAnswers,refreshScoring} from "../lib/matchall";
+import {TOPICS,buildRounds,createRoom,applyAction,scoreRound,cleanAnswers,refreshScoring} from "../lib/matchall";
 
 test("each player sees three topics; 12 nominations yield 10 distinct shuffled rounds",()=>{
   const rng=()=>0.37;
@@ -280,4 +280,51 @@ test("zero unique rounds completes the game without an intermission",()=>{
  }
  assert.deepEqual(room.totals,{a:6,b:6});
  assert.equal(room.matchConnections!.length,2);
+});
+
+test("approved topics have 79 matching prompts and 28 freely answered unique prompts",()=>{
+  assert.equal(new Set(TOPICS).size,79);
+  assert.equal(new Set(UNIQUE_TOPICS).size,28);
+  assert.ok(!new Set<string>(TOPICS).has("Нелюбимый фильм"));
+  assert.ok(!new Set<string>(TOPICS).has("Самый нелюбимый месяц года"));
+  for(const name of ["Шахматные фигуры, включая пешку","Дни недели","Города Словении","Сорта яблок"]){
+    assert.ok(!UNIQUE_TOPICS.includes(name),name);
+  }
+  assert.equal(curatedAnswer("Шахматные фигуры, включая пешку","пешка"),"пешка");
+  assert.equal(curatedAnswer("Шахматные фигуры, включая пешку","маяк"),null);
+  assert.equal(curatedAnswer("Виды пасты","орекьетте"),"орекьетте");
+  assert.equal(curatedAnswer("Дисциплины зимних Олимпийских игр","лыжное двоеборье"),curatedAnswer("Дисциплины зимних Олимпийских игр","Nordic combined"));
+});
+
+test("shared themes are eligible in both phases, but are not repeated in one game",()=>{
+  for(const [match,unique] of SHARED_TOPICS){
+    assert.ok(TOPICS.includes(match));
+    assert.ok(UNIQUE_TOPICS.includes(unique));
+    const game=buildRounds({a:match,b:"Любимая книга"},2,()=>.5,10);
+    assert.ok(game.some(r=>r.mode==="match"&&r.topic===match));
+    assert.ok(!game.some(r=>r.mode==="unique"&&r.topic===unique));
+    assert.equal(game.length,12);
+  }
+  const trip=SHARED_TOPICS[0][0];
+  const result=scoreRound({a:["США","Япония","Грузия"],b:["USA","Италия","Турция"]},"match",trip);
+  assert.equal(result.a.points,1);
+  assert.equal(result.b.points,1);
+  const winter=SHARED_TOPICS[2][0];
+  const room={...createRoom({id:"a",name:"A"}),players:[{id:"a",name:"A"},{id:"b",name:"B"}],stage:"round" as const,phasePlan:1 as const,rounds:[{mode:"match" as const,topic:winter}]};
+  const next=applyAction(applyAction(room,{type:"submit",id:"a",roundIndex:0,answers:["Кёрлинг","Биатлон","Хоккей"]}),{type:"submit",id:"b",roundIndex:0,answers:["Curling","Бобслей","Фристайл"]});
+  assert.equal(next.results.a.points,1);
+  assert.deepEqual(next.matchConnections?.[0].a,next.matchConnections?.[0].b);
+});
+
+test("letters keep alphabets and Ё separate; Chinese zodiac accepts common aliases",()=>{
+  const ru="Буквы русского алфавита", en="Буквы английского алфавита", zodiac="Животные китайского зодиака";
+  assert.deepEqual(cleanAnswers(["Е","Ё","Я"],ru),["Е","Ё","Я"]);
+  assert.notEqual(curatedAnswer(ru,"Е"),curatedAnswer(ru,"Ё"));
+  assert.equal(curatedAnswer(ru,"e"),null);
+  assert.equal(curatedAnswer(en,"а"),null);
+  assert.equal(curatedAnswer(en,"Y"),curatedAnswer(en,"y"));
+  assert.equal(curatedAnswer(zodiac,"Коза"),curatedAnswer(zodiac,"овца"));
+  assert.equal(curatedAnswer(zodiac,"кошка"),null);
+  const r=scoreRound({a:["Е","Ё","Б"],b:["Е","А","Я"]},"unique",ru,[],true);
+  assert.deepEqual(r.a.earned,[false,true,true]);
 });
