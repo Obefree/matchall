@@ -11,7 +11,7 @@ function idFor(id:string,own:string){return id===own?id:createHash("sha256").upd
 function forPlayer(room:Room,id:string,revision:number):Room {
   const viewKey=(key:string)=>idFor(key,id);
   const map=<T,>(obj:Record<string,T>)=>Object.fromEntries(Object.entries(obj).map(([k,v])=>[viewKey(k),v]));
-  return {...room,revision,hostId:viewKey(room.hostId),players:room.players.map(p=>({...p,id:viewKey(p.id)})),
+  return {...room,pointMerges:undefined,revision,hostId:viewKey(room.hostId),players:room.players.map(p=>({...p,id:viewKey(p.id)})),
     offers:room.offers[id]?{[id]:room.offers[id]}:{},
     picks:Object.fromEntries(Object.entries(room.picks).map(([k,v])=>[viewKey(k),k===id?v:"✓"])),
     submissions:Object.fromEntries(Object.keys(room.submissions).map(k=>[viewKey(k),[]])),
@@ -83,7 +83,14 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
           if(body.type==="point"){
             const player=room.players.find(p=>idFor(p.id,id)===body.playerId);
             if(!player||!Number.isInteger(body.answerIndex)||body.answerIndex<0||body.answerIndex>2||typeof body.award!=="boolean")throw new GameError(400,"Ответ не найден.");
-            action={type:"point",id,roundIndex:body.roundIndex,playerId:player.id,answerIndex:body.answerIndex,award:body.award};
+            let partner:{playerId:string;answerIndex:number}|undefined;
+            if(body.partner!==undefined){
+              const other=room.players.find(p=>idFor(p.id,id)===body.partner?.playerId);
+              const index=body.partner?.answerIndex;
+              if(!other||!Number.isInteger(index)||index<0||index>2)throw new GameError(400,"Ответ другого игрока не найден.");
+              partner={playerId:other.id,answerIndex:index};
+            }
+            action={type:"point",id,roundIndex:body.roundIndex,playerId:player.id,answerIndex:body.answerIndex,award:body.award,partner};
           }else action={type:"resetPoints",id,roundIndex:body.roundIndex};
         }else if(body.type==="merge"||body.type==="resetMerges"){
           if(!Number.isInteger(body.roundIndex))throw new GameError(400,"Номер раунда не указан.");

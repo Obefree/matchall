@@ -175,7 +175,7 @@ test("custom topic is validated, immutable, and normalized duplicates get a buil
  assert.equal(playing.rounds.filter(r=>["Ёлки","елки"].includes(r.topic)).length,1);
 });
 
-test("connection history is reveal-only, cumulative, opaque and follows semantic merges not awarded points",()=>{
+test("round connections follow automatic and manually linked awards, removals and resets",()=>{
  let room=createRoom({id:"a",name:"A"},()=>0);
  for(const id of ["b","c"])room=applyAction(room,{type:"join",player:{id,name:id}},()=>0);
  for(const id of ["a","b","c"])room=applyAction(room,{type:"pick",id,topic:"Свободная тема "+id,custom:true});
@@ -186,18 +186,36 @@ test("connection history is reveal-only, cumulative, opaque and follows semantic
  room=applyAction(room,{type:"reveal",id:"a"});
  const first=room.matchConnections![0];
  assert.deepEqual(Object.keys(first),["a","b"]);
- assert.equal(first.a[1],first.b[1]);
- assert.notEqual(first.a[0],first.b[0]);
+ assert.deepEqual(first.a,first.b);
+ assert.equal(first.a.length,1);
  assert.doesNotMatch(JSON.stringify(first),/Тайное|секрет|сон/iu);
- room=applyAction(room,{type:"merge",id:"a",roundIndex:0,first:"Тайное",second:"секрет"});
+ const award={type:"point",id:"a",roundIndex:0,playerId:"a",answerIndex:0,award:true,partner:{playerId:"b",answerIndex:0}} as const;
+ assert.throws(()=>applyAction(room,{...award,partner:{playerId:"a",answerIndex:1}}),/другого игрока/);
+ assert.equal(applyAction(room,{...award,id:"b"}),room);
+ room=applyAction(room,award);
  const merged=room.matchConnections![0];
- assert.equal(merged.a[0],merged.b[0]);
+ assert.equal(merged.a.length,2);
+ assert.deepEqual(merged.a,merged.b);
+ assert.deepEqual(room.totals,{a:2,b:2,c:0});
+ room=applyAction(room,award);
+ assert.deepEqual(room.totals,{a:2,b:2,c:0});
+ room=applyAction(room,{type:"point",id:"a",roundIndex:0,playerId:"a",answerIndex:0,award:false});
+ assert.equal(room.matchConnections![0].a.filter(token=>room.matchConnections![0].b.includes(token)).length,1);
+ room=applyAction(room,{type:"point",id:"a",roundIndex:0,playerId:"b",answerIndex:1,award:false});
+ assert.equal(room.matchConnections![0].a.filter(token=>room.matchConnections![0].b.includes(token)).length,0);
+ room=applyAction(room,{type:"point",id:"a",roundIndex:0,playerId:"b",answerIndex:0,award:false});
+ assert.deepEqual(room.matchConnections![0].b,[""]);
+ room=applyAction(room,{type:"resetPoints",id:"a",roundIndex:0});
+ assert.deepEqual(room.matchConnections,[first]);
+ assert.deepEqual(room.totals,{a:1,b:1,c:0});
  room=applyAction(room,{type:"point",id:"a",roundIndex:0,playerId:"a",answerIndex:2,award:true});
- assert.deepEqual(room.matchConnections,[merged]);
+ assert.equal(room.matchConnections![0].a.filter(token=>room.matchConnections![0].b.includes(token)).length,1);
+ room=applyAction(room,award);
+ const finalFirst=room.matchConnections![0];
  room=applyAction(room,{type:"next",id:"a"});
  for(const id of ["a","b","c"])room=applyAction(room,{type:"submit",id,roundIndex:1,answers:["Город","Улица","дом"]});
  assert.equal(room.matchConnections!.length,2);
- assert.deepEqual(room.matchConnections![0],merged);
+ assert.deepEqual(room.matchConnections![0],finalFirst);
  assert.deepEqual(Object.keys(room.matchConnections![1]),["a","b","c"]);
 });
 

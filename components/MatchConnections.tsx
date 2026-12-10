@@ -3,7 +3,7 @@ import {collectMatchPairs,connectionsFor} from "../lib/matchConnections";
 import type {MatchConnectionPlayer,MatchConnectionRound} from "../lib/matchConnections";
 import s from "../styles/MatchConnections.module.css";
 
-type Props={players:readonly MatchConnectionPlayer[];rounds:readonly MatchConnectionRound[];viewerId?:string|null};
+type Props={players:readonly MatchConnectionPlayer[];rounds:readonly MatchConnectionRound[];viewerId?:string|null;scope?:"round"|"game"};
 type CardPlayer={name:string;self?:boolean};
 const plural=new Intl.PluralRules("ru");
 function matchCount(count:number){
@@ -35,7 +35,7 @@ function ConnectionCard({left,right,count,tone,label,hint,note}:{left:CardPlayer
   </article>;
 }
 
-export default function MatchConnections({players,rounds,viewerId}:Props){
+export default function MatchConnections({players,rounds,viewerId,scope="game"}:Props){
   const titleId=useId();
   const selectId=useId();
   const [picked,setPicked]=useState<string>();
@@ -58,11 +58,11 @@ export default function MatchConnections({players,rounds,viewerId}:Props){
 
   return <section className={s.panel} aria-labelledby={titleId}>
     <p className={s.eyebrow}>СВЯЗИ ИГРОКОВ</p>
-    <h2 id={titleId}>Карта совпадений</h2>
-    <p className={s.intro}>Число на линии — сколько общих ответов дала пара в раундах на совпадения.</p>
+    <h2 id={titleId}>{scope==="round"?"Совпадения в этом раунде":"Карта совпадений за партию"}</h2>
+    <p className={s.intro}>{scope==="round"?"Число на линии показывает, сколько ответов совпало у пары в этом раунде.":"Число на линии показывает, сколько ответов совпало у пары за все раунды на совпадения."}</p>
     {!weights.length?<p className={s.empty}>Пока никто не ответил в одном раунде с другим игроком.</p>:<>
       {overall?<ConnectionCard left={card(overall.firstId)} right={card(overall.secondId)} count={overall.count}
-        tone="high" hint="Больше всего совпадений в комнате" label={bestPairs.length>1?"Соулмейты · ничья":"Соулмейты партии"} note={tieNote(bestPairs.length)}/>:
+        tone="high" hint="Больше всего совпадений в комнате" label={scope==="round"?"На одной волне в этом раунде":bestPairs.length>1?"Соулмейты · ничья":"Соулмейты партии"} note={tieNote(bestPairs.length)}/>:
         <p className={s.empty}>Пока ни одного общего ответа.</p>}
       <label className={s.select} htmlFor={selectId}>Показать связи игрока
         <select id={selectId} value={active} onChange={event=>setPicked(event.target.value)}>

@@ -49,6 +49,7 @@ export type Room = {
   totals: Record<string, number>;
   equivalences?: Equivalence[];
   pointOverrides?: Record<string,Record<string,boolean>>;
+  pointMerges?: Equivalence[];
   scoringVersion?: number;
   phasePlan?: 1;
   matchConnections?: MatchConnectionRound[];
@@ -172,7 +173,7 @@ export type Action =
  | {type:"reveal";id:string} | {type:"next";id:string} | {type:"resume";id:string}
  | {type:"merge";id:string;roundIndex:number;first:string;second:string}
  | {type:"resetMerges";id:string;roundIndex:number}
- | {type:"point";id:string;roundIndex:number;playerId:string;answerIndex:number;award:boolean}
+ | {type:"point";id:string;roundIndex:number;playerId:string;answerIndex:number;award:boolean;partner?:{playerId:string;answerIndex:number}}
  | {type:"resetPoints";id:string;roundIndex:number};
 
 export function applyAction(room: Room, action: Action, rng = Math.random): Room {
@@ -217,14 +218,27 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
   if(action.type==="point"||action.type==="resetPoints"){
     if(room.stage!=="results"||room.hostId!==id||room.roundIndex!==action.roundIndex)return room;
     let pointOverrides:NonNullable<Room["pointOverrides"]>={};
+    let pointMerges:Equivalence[]=[];
     if(action.type==="point"){
-      const {playerId,answerIndex,award}=action;
-      if(!Number.isInteger(answerIndex)||!room.submissions[playerId]?.[answerIndex])throw new Error("Ответ не найден.");
+      const {playerId,answerIndex,award,partner}=action;
+      const first=room.submissions[playerId]?.[answerIndex];
+      if(!Number.isInteger(answerIndex)||!first)throw new Error("Ответ не найден.");
       const prior=room.pointOverrides??{};
-      if(prior[playerId]?.[answerIndex]===award)return room;
+      pointMerges=room.pointMerges??[];
+      if(!partner&&prior[playerId]?.[answerIndex]===award)return room;
       pointOverrides={...prior,[playerId]:{...prior[playerId],[answerIndex]:award}};
+      if(partner){
+        const second=room.submissions[partner.playerId]?.[partner.answerIndex];
+        if(!award||room.rounds[room.roundIndex].mode!=="match"||partner.playerId===playerId||!Number.isInteger(partner.answerIndex)||!second){
+          throw new Error("Выбери совпавший ответ другого игрока.");
+        }
+        const answers=Object.values(room.submissions).flat();
+        const keyOf=groupsFor(room.rounds[room.roundIndex].topic,answers,[...(room.equivalences??[]),...pointMerges]);
+        if(keyOf(first)!==keyOf(second))pointMerges=[...pointMerges,[first,second]];
+        pointOverrides[partner.playerId]={...prior[partner.playerId],[partner.answerIndex]:true};
+      }
     }
-    return recalculateResults({...room,pointOverrides});
+    return recalculateResults({...room,pointOverrides,pointMerges});
   }
   if(action.type==="merge"||action.type==="resetMerges") {
     if(room.stage!=="results"||room.hostId!==id||room.roundIndex!==action.roundIndex)return room;
@@ -259,11 +273,11 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
 }
 
 function advanceRound(room:Room):Room {
-  return {...room,stage:"round",roundIndex:room.roundIndex+1,submissions:{},results:{},equivalences:[],pointOverrides:{}};
+  return {...room,stage:"round",roundIndex:room.roundIndex+1,submissions:{},results:{},equivalences:[],pointOverrides:{},pointMerges:[]};
 }
 
 export function refreshScoring(room:Room):Room {
-  return room.stage==="results"&&room.scoringVersion!==2?recalculateResults(room):room;
+  return room.stage==="results"&&room.scoringVersion!==3?recalculateResults(room):room;
 }
 function recalculateResults(room:Room):Room {
   const totals={...room.totals};
@@ -272,21 +286,8 @@ function recalculateResults(room:Room):Room {
 }
 function roundResults(room: Room, submissions: Room["submissions"]): Room {
   const {mode,topic}=room.rounds[room.roundIndex];
-  const results=scoreRound(submissions,mode,topic,room.equivalences,!!room.phasePlan&&mode==="unique");
-  let matchConnections=room.matchConnections;
-  if(mode==="match"&&room.phasePlan){
-    const keyOf=groupsFor(topic,Object.values(submissions).flat(),room.equivalences);
-    const tokens=new Map<string,string>();
-    const row=Object.fromEntries(Object.entries(submissions).map(([id,answers])=>{
-      const keys=[...new Set(answers.map(keyOf))];
-      return [id,keys.map(key=>{
-        if(!tokens.has(key))tokens.set(key,String(tokens.size));
-        return tokens.get(key)!;
-      })];
-    }));
-    matchConnections=[...(matchConnections??[])];
-    matchConnections[room.roundIndex]=row;
-  }
+  const merges=[...(room.equivalences??[]),...(room.pointMerges??[])];
+  const results=scoreRound(submissions,mode,topic,merges,!!room.phasePlan&&mode==="unique");
   const totals={...room.totals};
   for(const [id,row] of Object.entries(results)){
     const overrides=room.pointOverrides?.[id];
@@ -296,5 +297,20 @@ function roundResults(room: Room, submissions: Room["submissions"]): Room {
     }
     totals[id]=(totals[id]??0)+row.points;
   }
-  return {...room,stage:"results",submissions,results,totals,scoringVersion:2,matchConnections};
+  let matchConnections=room.matchConnections;
+  if(mode==="match"&&room.phasePlan){
+    const keyOf=groupsFor(topic,Object.values(submissions).flat(),merges);
+    const tokens=new Map<string,string>();
+    const row=Object.fromEntries(Object.entries(submissions).map(([id,answers])=>{
+      const keys=[...new Set(answers.filter((_,i)=>results[id].earned[i]).map(keyOf))];
+      // The empty token marks a player who submitted but earned no eligible matches.
+      return [id,keys.length?keys.map(key=>{
+        if(!tokens.has(key))tokens.set(key,String(tokens.size));
+        return tokens.get(key)!;
+      }):[""]];
+    }));
+    matchConnections=[...(matchConnections??[])];
+    matchConnections[room.roundIndex]=row;
+  }
+  return {...room,stage:"results",submissions,results,totals,scoringVersion:3,matchConnections};
 }
