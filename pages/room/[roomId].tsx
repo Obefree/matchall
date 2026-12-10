@@ -2,7 +2,8 @@ import {useEffect,useState} from "react";
 import {useRouter} from "next/router";
 import Link from "next/link";
 import {actInRoom,watchRoom} from "../../lib/matchallStore";
-import {cleanAnswers,defaultRoundCount,MIN_ROUNDS,MAX_ROUNDS,MAX_TOPIC_LENGTH} from "../../lib/matchall";
+import MatchConnections from "../../components/MatchConnections";
+import {cleanAnswers,defaultRoundCount,matchPhaseSize,MIN_ROUNDS,MAX_ROUNDS,MAX_TOPIC_LENGTH} from "../../lib/matchall";
 import type {Action,Room} from "../../lib/matchall";
 import s from "../../styles/MatchAll.module.css";
 
@@ -22,6 +23,36 @@ function RoundForm({pending,submit}:{pending:boolean;submit:(answers:string[])=>
     {error&&<p role="alert" className={s.error}>{error}</p>}
   </form>;
 }
+function RoundMarker({room}:{room:Room}){
+  const round=room.rounds[room.roundIndex];
+  const phaseSize=room.phasePlan?matchPhaseSize(room.rounds.length):0;
+  const first=round.mode==="match";
+  const middle=room.stage==="midpoint";
+  const name=first?"Совпадения":"Уникальные";
+  return <div className={s.roundMarker} data-mode={round.mode}>
+    {room.phasePlan&&<ol className={s.phaseTrack} aria-label="Этапы партии">
+      <li data-state={middle||!first?"done":"current"} aria-current={first&&!middle?"step":undefined}>1. Совпадения</li>
+      <li data-state={!first?"current":"later"} aria-current={!first?"step":undefined}>2. Уникальные</li>
+    </ol>}
+    <div className={s.roundLabel}>
+      <strong>{middle?"Перерыв":<>Раунд {room.roundIndex+1} <span>из {room.rounds.length}</span></>}</strong>
+      <span>{middle?"Этап 1 завершён":room.phasePlan?name+" · "+(first?room.roundIndex+1:room.roundIndex-phaseSize+1)+"/"+(first?phaseSize:room.rounds.length-phaseSize):name}</span>
+    </div>
+    {room.stage!=="midpoint"&&<progress className={s.roundProgress} aria-label="Раунд партии" max={room.rounds.length} value={room.roundIndex+1}/>}
+  </div>;
+}
+
+function Leaderboard({room}:{room:Room}){
+  const ranking=[...room.players].sort((a,b)=>(room.totals[b.id]||0)-(room.totals[a.id]||0));
+  let prev:number|undefined,rank=0;
+  return <ol className={s.leaderboard}>{ranking.map((p,i)=>{
+    const points=room.totals[p.id]||0;
+    if(points!==prev)rank=i+1;
+    prev=points;
+    return <li key={p.id}><span>{rank}. {p.name}</span><strong>{points}</strong></li>;
+  })}</ol>;
+}
+
 function MergeAnswers({answers,pending,merges,merge,reset}:{answers:string[];pending:boolean;merges:number;merge:(a:string,b:string)=>void;reset:()=>void}){
   const [first,setFirst]=useState("");
   const [second,setSecond]=useState("");
@@ -73,8 +104,7 @@ export default function Game() {
   const round=room?.rounds[room.roundIndex];
   const selectedRounds=roundCount??defaultRoundCount(room?.players.length??0);
   const submitted=room?Object.keys(room.submissions).length:0;
-  const ranking=room?[...room.players].sort((a,b)=>(room.totals[b.id]||0)-(room.totals[a.id]||0)):[];
-  let prev:number|undefined,rank=0;
+  const atHalf=!!room?.phasePlan&&round?.mode==="match"&&room?.rounds[room.roundIndex+1]?.mode==="unique";
   return <main className={s.shell}>
     <header className={s.header}><Link className={s.brand} href="/">MATCH<span>ALL</span></Link>
       {code&&<span className={s.code}>Комната <strong>{code}</strong></span>}
@@ -89,8 +119,8 @@ export default function Game() {
         <button className={s.secondary} onClick={()=>void copy()}>{copied?"Ссылка скопирована":"Скопировать приглашение"}</button>
         <ul className={s.chips}>{room.players.map(p=><li key={p.id}>{p.name}{p.id===room.hostId?" · ведущий":""}{room.picks[p.id]?" ✓":""}</li>)}</ul>
         <div className={s.kicker}>Темы выбраны · {Object.keys(room.picks).length} из {room.players.length}</div>
-        {room.picks[id]?<p>Твоя тема: <strong>{room.picks[id]}</strong></p>:
-          <><h2>Выбери тему или предложи свою</h2>
+        {room.picks[id]?<p>Твоя тема для совпадений: <strong>{room.picks[id]}</strong></p>:
+          <><h2>Выбери тему или предложи свою</h2><p>Предложенные темы идут в этап совпадений. Для уникальных игра берёт темы с понятными границами.</p>
           <div className={s.stack}>{room.offers[id]?.map(topic=><button key={topic} className={s.choice} disabled={pending} onClick={()=>void send({type:"pick",id,topic})}>{topic}</button>)}</div>
           <form className={s.stack} onSubmit={e=>{e.preventDefault();if(!pending&&customTopic.trim())void send({type:"pick",id,topic:customTopic,custom:true});}}>
             <label>Своя тема<input maxLength={MAX_TOPIC_LENGTH} required placeholder="Например, что взять на Марс?" value={customTopic} onChange={e=>setCustomTopic(e.target.value)}/></label>
@@ -100,22 +130,23 @@ export default function Game() {
           <div className={s.roundHeading}><label htmlFor="round-count">Количество раундов</label><output htmlFor="round-count">{selectedRounds}</output></div>
           <input type="range" id="round-count" min={MIN_ROUNDS} max={MAX_ROUNDS} step={1} value={selectedRounds} disabled={pending} onChange={e=>setRoundCount(Number(e.target.value))} aria-describedby="round-count-note"/>
           <div className={s.rangeLimits} aria-hidden="true"><span>{MIN_ROUNDS}</span><span>{MAX_ROUNDS}</span></div>
-          <p id="round-count-note">Если тем меньше, чем раундов, игра добавит случайные. Если больше, выберет нужное число из предложенных.</p>
+          <p id="round-count-note">{matchPhaseSize(selectedRounds)} на совпадения · {selectedRounds-matchPhaseSize(selectedRounds)} на уникальность. Если предложений не хватит, игра добавит темы.</p>
           <button type="submit" className={s.primary} disabled={pending||room.players.length<2||Object.keys(room.picks).length<room.players.length}>Начать партию</button>
         </form>:
           <p>Ведущий начнёт партию, когда все выберут темы.</p>}
       </>:room.stage==="round"&&round?<>
-        <div className={s.kicker}>Раунд {room.roundIndex+1} / {room.rounds.length} · {round.mode==="match"?"Совпадения":"Уникальные"}</div>
+        <RoundMarker room={room}/>
         <h1>{round.topic}</h1>
-        <p>{round.mode==="match"?"По одному баллу за каждый ответ, который дал хотя бы ещё один игрок.":"По одному баллу за каждый ответ, которого больше ни у кого нет."}</p>
+        <p>{round.mode==="match"?"По одному баллу за каждый ответ, который дал хотя бы ещё один игрок.":"Придумай три ответа по теме. Каждый ответ, который не повторился у других, приносит балл."}</p>
         {room.submissions[id]?<p>Ответы приняты. Ждём остальных.</p>:
+
           <RoundForm key={room.roundIndex} pending={pending} submit={answers=>send({type:"submit",id,roundIndex:room.roundIndex,answers})}/>}
         <p className={s.progress}>Сдали ответы: {submitted} из {room.players.length}</p>
         {isHost&&submitted>0&&<button className={s.secondary} disabled={pending} onClick={()=>{
           if(window.confirm("Открыть результаты? Те, кто не успел ответить, получат 0 баллов.")) void send({type:"reveal",id});
         }}>Открыть результаты досрочно</button>}
       </>:room.stage==="results"&&round?<>
-        <div className={s.kicker}>Раунд {room.roundIndex+1} · {round.mode==="match"?"Совпадения":"Уникальные"}</div>
+        <RoundMarker room={room}/>
         <h1>{round.topic}</h1>
         {isHost&&<p>Нажми на ответ, чтобы дать или снять балл.</p>}
         <div className={s.stack}>{room.players.map(p=>{
@@ -134,15 +165,18 @@ export default function Game() {
           <MergeAnswers key={room.roundIndex} answers={[...new Set(Object.values(room.results).flatMap(row=>row.answers))]} pending={pending} merges={room.equivalences?.length??0}
             merge={(first,second)=>void send({type:"merge",id,roundIndex:room.roundIndex,first,second})}
             reset={()=>void send({type:"resetMerges",id,roundIndex:room.roundIndex})}/>}
-        {isHost?<button className={s.primary} disabled={pending} onClick={()=>void send({type:"next",id})}>{room.roundIndex+1===room.rounds.length?"Подвести итоги":"Следующий раунд"}</button>:<p>Ждём ведущего.</p>}
+        {round.mode==="match"&&!!room.matchConnections?.length&&<MatchConnections players={room.players} rounds={room.matchConnections} viewerId={id}/>}
+        {isHost?<button className={s.primary} disabled={pending} onClick={()=>void send({type:"next",id})}>{atHalf?"Показать промежуточный итог":room.roundIndex+1===room.rounds.length?"Подвести итоги":"Следующий раунд"}</button>:<p>Ждём ведущего.</p>}
+      </>:room.stage==="midpoint"?<>
+        <RoundMarker room={room}/>
+        <h1>Промежуточный итог</h1>
+        <p>Совпадения сыграны. Дальше темы с понятными границами, но ответы вы придумываете сами. Балл за ответ, который не повторился у других.</p>
+        <Leaderboard room={room}/>
+        <MatchConnections players={room.players} rounds={room.matchConnections??[]} viewerId={id}/>
+        {isHost?<button className={s.primary} disabled={pending} onClick={()=>void send({type:"resume",id})}>Начать этап уникальных</button>:<p>Ждём, когда ведущий начнёт второй этап.</p>}
       </>:<>
         <div className={s.kicker}>Итоги партии</div><h1>Кто набрал больше?</h1>
-        <ol className={s.leaderboard}>{ranking.map((p,i)=>{
-          const points=room.totals[p.id]||0;
-          if(points!==prev)rank=i+1;
-          prev=points;
-          return <li key={p.id}><span>{rank}. {p.name}</span><strong>{points}</strong></li>;
-        })}</ol>
+        <Leaderboard room={room}/>
         <Link href="/join" className={s.primary}>Новая игра</Link>
       </>}
     </section>

@@ -15,7 +15,7 @@ function forPlayer(room:Room,id:string,revision:number):Room {
     offers:room.offers[id]?{[id]:room.offers[id]}:{},
     picks:Object.fromEntries(Object.entries(room.picks).map(([k,v])=>[viewKey(k),k===id?v:"✓"])),
     submissions:Object.fromEntries(Object.keys(room.submissions).map(k=>[viewKey(k),[]])),
-    results:map(room.results),totals:map(room.totals),pointOverrides:room.pointOverrides?map(room.pointOverrides):{}};
+    results:map(room.results),totals:map(room.totals),matchConnections:room.matchConnections?.map(row=>map(row)),pointOverrides:room.pointOverrides?map(room.pointOverrides):{}};
 }
 
 async function database(search:string,method="GET",body?:unknown) {
@@ -41,7 +41,7 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
     if(!id)throw new GameError(401,"Войди в комнату заново.");
     const query="?code=eq."+code;
     const body=req.body??{};
-    if(req.method==="POST"&&!["create","join","begin","pick","submit","reveal","next","merge","resetMerges","point","resetPoints"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
+    if(req.method==="POST"&&!["create","join","begin","pick","submit","reveal","next","resume","merge","resetMerges","point","resetPoints"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
     for(let i=0;i<8;i++){
       const rows=await database(query);
       const row=rows?.[0];
@@ -90,7 +90,10 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
             if(typeof body.first!=="string"||typeof body.second!=="string")throw new GameError(400,"Выбери два ответа.");
             action={type:"merge",id,roundIndex:body.roundIndex,first:body.first,second:body.second};
           }else action={type:"resetMerges",id,roundIndex:body.roundIndex};
-        }else action={type:body.type,id};
+        }else {
+          if(body.type==="resume"&&room.hostId!==id)throw new GameError(403,"Только ведущий может начать второй этап.");
+          action={type:body.type,id};
+        }
       }
       let next:Room;
       try{next=applyAction(room,action);}catch(error){throw new GameError(409,error instanceof Error?error.message:"Действие недоступно.");}

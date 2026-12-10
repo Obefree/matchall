@@ -5,7 +5,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "tsc --skipLibCheck --esModuleInterop --module commonjs --moduleResolution node --target es2020 --outDir .matchall-test lib/matchall.ts tests/matchall.test.ts && node --test .matchall-test/tests/matchall.test.js"
+    "test": "tsc --skipLibCheck --esModuleInterop --module commonjs --moduleResolution node --target es2020 --outDir .matchall-test lib/matchall.ts tests/matchall.test.ts tests/matchConnections.test.ts && node --test .matchall-test/tests/*.test.js"
   },
   "dependencies": {
     "@firebase/webchannel-wrapper": "^1.0.3",

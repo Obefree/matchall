@@ -1,4 +1,5 @@
 import test from "node:test";
+import {UNIQUE_TOPICS,curatedAnswer} from "../lib/matchallPools";
 import assert from "node:assert/strict";
 import {createRoom,applyAction,scoreRound,cleanAnswers,refreshScoring} from "../lib/matchall";
 
@@ -18,8 +19,9 @@ test("each player sees three topics; 12 nominations yield 10 distinct shuffled r
   assert.equal(room.rounds.length,10);
   assert.equal(new Set(room.rounds.map(r=>r.topic)).size,10);
   assert.notDeepEqual(room.rounds.map(r=>r.topic),picks.slice(0,10));
-  assert.ok(room.rounds.every((r,i)=>i===0||r.mode!==room.rounds[i-1].mode));
-  assert.ok(room.rounds.every(r=>picks.includes(r.topic)));
+  assert.deepEqual(room.rounds.map(r=>r.mode),[...Array(5).fill("match"),...Array(5).fill("unique")]);
+  assert.ok(room.rounds.slice(0,5).every(r=>picks.includes(r.topic)));
+  assert.ok(room.rounds.slice(5).every(r=>UNIQUE_TOPICS.includes(r.topic)));
 });
 test("match pays once per answer, even when two other players match; unique pays only answers with no match",()=>{
   const p={a:[" Ёлка ","Кино","Сыр"],b:["елка","Суп","Груша"],c:["Елка","Парк","Чай"]};
@@ -39,10 +41,20 @@ test("two players finish a mixed-mode game; stale submission and double advance 
   room=applyAction(room,{type:"submit",id:"p",roundIndex:0,answers:["чай","Кофе","Борщ"]});
   assert.equal(room.stage,"results");assert.deepEqual(room.totals,{h:1,p:1});
   room=applyAction(room,{type:"next",id:"h"});
+  assert.equal(room.stage,"midpoint");
+  assert.deepEqual(room.totals,{h:1,p:1});
+  assert.equal(applyAction(room,{type:"next",id:"h"}),room);
+  assert.equal(applyAction(room,{type:"resume",id:"p"}),room);
+  room=applyAction(room,{type:"resume",id:"h"});
+  assert.equal(room.roundIndex,1);
+  assert.equal(applyAction(room,{type:"resume",id:"h"}),room);
   const stale=applyAction(room,{type:"submit",id:"h",roundIndex:0,answers:["Чай","Суп","Сыр"]});
   assert.equal(stale,room);
-  room=applyAction(room,{type:"submit",id:"h",roundIndex:1,answers:["Чай","Суп","Сыр"]});
-  room=applyAction(room,{type:"submit",id:"p",roundIndex:1,answers:["чай","Кофе","Борщ"]});
+  room.rounds[1]={topic:"Месяцы, в которые лучше брать отпуск",mode:"unique"};
+  assert.throws(()=>applyAction(room,{type:"submit",id:"h",roundIndex:1,answers:["Вторник","Суп","Нельзя"]}),/подходят к теме/);
+  assert.throws(()=>applyAction(room,{type:"submit",id:"h",roundIndex:1,answers:["Март","3й","Апрель"]}),/разных варианта/);
+  room=applyAction(room,{type:"submit",id:"h",roundIndex:1,answers:["Март","Май","Июнь"]});
+  room=applyAction(room,{type:"submit",id:"p",roundIndex:1,answers:["3й","Август","Сентябрь"]});
   assert.deepEqual(room.totals,{h:3,p:3});
   room=applyAction(room,{type:"next",id:"h"});
   assert.equal(room.stage,"finished");
@@ -142,7 +154,9 @@ test("host can request exactly 20 rounds from two players, with both brought top
  assert.equal(topics.length,20);
  assert.equal(new Set(topics).size,20);
  assert.ok(Object.values(room.picks).every(t=>topics.includes(t)));
- assert.ok(playing.rounds.every((round,i)=>i===0||round.mode!==playing.rounds[i-1].mode));
+ assert.ok(playing.rounds.slice(0,10).every(round=>round.mode==="match"));
+ assert.ok(playing.rounds.slice(10).every(round=>round.mode==="unique"&&UNIQUE_TOPICS.includes(round.topic)&&!("options" in round)));
+ assert.deepEqual(applyAction(room,{type:"begin",id:"host",roundCount:5},rng).rounds.map(r=>r.mode),["match","match","match","unique","unique"]);
  assert.equal(applyAction(room,{type:"begin",id:"host",roundCount:2},rng).rounds.length,2);
 });
 test("custom topic is validated, immutable, and normalized duplicates get a built-in replacement",()=>{
@@ -159,4 +173,54 @@ test("custom topic is validated, immutable, and normalized duplicates get a buil
  const playing=applyAction(room,{type:"begin",id:"h",roundCount:2},rng);
  assert.equal(playing.rounds.length,2);
  assert.equal(playing.rounds.filter(r=>["Ёлки","елки"].includes(r.topic)).length,1);
+});
+
+test("connection history is reveal-only, cumulative, opaque and follows semantic merges not awarded points",()=>{
+ let room=createRoom({id:"a",name:"A"},()=>0);
+ for(const id of ["b","c"])room=applyAction(room,{type:"join",player:{id,name:id}},()=>0);
+ for(const id of ["a","b","c"])room=applyAction(room,{type:"pick",id,topic:"Свободная тема "+id,custom:true});
+ room=applyAction(room,{type:"begin",id:"a",roundCount:4},()=>0);
+ room=applyAction(room,{type:"submit",id:"a",roundIndex:0,answers:["Тайное","сон","сыр"]});
+ room=applyAction(room,{type:"submit",id:"b",roundIndex:0,answers:["секрет","Сон","каша"]});
+ assert.deepEqual(room.matchConnections,[]);
+ room=applyAction(room,{type:"reveal",id:"a"});
+ const first=room.matchConnections![0];
+ assert.deepEqual(Object.keys(first),["a","b"]);
+ assert.equal(first.a[1],first.b[1]);
+ assert.notEqual(first.a[0],first.b[0]);
+ assert.doesNotMatch(JSON.stringify(first),/Тайное|секрет|сон/iu);
+ room=applyAction(room,{type:"merge",id:"a",roundIndex:0,first:"Тайное",second:"секрет"});
+ const merged=room.matchConnections![0];
+ assert.equal(merged.a[0],merged.b[0]);
+ room=applyAction(room,{type:"point",id:"a",roundIndex:0,playerId:"a",answerIndex:2,award:true});
+ assert.deepEqual(room.matchConnections,[merged]);
+ room=applyAction(room,{type:"next",id:"a"});
+ for(const id of ["a","b","c"])room=applyAction(room,{type:"submit",id,roundIndex:1,answers:["Город","Улица","дом"]});
+ assert.equal(room.matchConnections!.length,2);
+ assert.deepEqual(room.matchConnections![0],merged);
+ assert.deepEqual(Object.keys(room.matchConnections![1]),["a","b","c"]);
+});
+
+test("in-progress rooms from the previous release retain their current rules",()=>{
+ let room=createRoom({id:"h",name:"Host"});
+ room={...room,players:[...room.players,{id:"p",name:"Player"}],stage:"results",rounds:[{topic:"Первый",mode:"match"},{topic:"Второй",mode:"unique"}]};
+ room=applyAction(room,{type:"next",id:"h"});
+ assert.equal(room.stage,"round");
+ assert.doesNotThrow(()=>applyAction(room,{type:"submit",id:"h",roundIndex:1,answers:["а","б","в"]}));
+});
+
+
+test("curated free-text rounds recognize equivalence without a small list of destinations or brands",()=>{
+ const country="Страны, куда хочется в отпуск", car="Марки автомобилей для дальнего путешествия";
+ assert.equal(curatedAnswer(country,"Barbados"),curatedAnswer(country,"Барбадос"));
+ assert.equal(curatedAnswer(country,"Fiji"),curatedAnswer(country,"Фиджи"));
+ assert.equal(curatedAnswer(country,"Czech Republic"),curatedAnswer(country,"Чехия"));
+ assert.equal(curatedAnswer(car,"Škoda"),curatedAnswer(car,"Шкода"));
+ assert.notEqual(curatedAnswer(car,"Koenigsegg"),null);
+ assert.equal(curatedAnswer(country,"любая"),null);
+ assert.equal(curatedAnswer("Цвета радуги для оформления праздника","Бирюзовый"),null);
+ const vowels="Гласные буквы русского алфавита";
+ const result=scoreRound({a:["Е","А","Я"],b:["Ё","А","О"]},"unique",vowels,[],true);
+ assert.deepEqual(result.a.earned,[true,false,true]);
+ assert.deepEqual(result.b.earned,[true,false,true]);
 });

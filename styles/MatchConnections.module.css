@@ -1,0 +1,30 @@
+.panel{border:1px solid #575c88;border-radius:16px;background:#191d36;padding:clamp(12px,4vw,20px);margin:18px 0;color:#f8f6ff;min-inline-size:0}
+.panel h2,.panel h3{margin:0;font-weight:850;line-height:1.2}
+.panel h2{font-size:clamp(1.25rem,5vw,1.65rem)}
+.panel h3{font-size:1.05rem}
+.panel p{font-size:.92rem}
+.top{border:1px solid #575c88;border-radius:12px;padding:12px;margin:12px 0;background:#262c50}
+.top ul,.more ul{padding:0;margin:6px 0 0;list-style:none}
+.top li,.more li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 10px;padding:7px 0;border-bottom:1px solid #53577e}
+.top li:last-child,.more li:last-child{border-bottom:0}
+.top li span,.more li span,.central,.partner{overflow-wrap:anywhere;min-inline-size:0}
+.top strong,.more strong{color:#b8ffe6;font-size:.88rem;white-space:nowrap}
+.top p,.panel .empty{color:#d5c9f8}
+.select{display:grid;gap:6px;margin:14px 0;font-weight:700}
+.select select{background:#151932;color:#fff;border:1px solid #7777a1;border-radius:9px;padding:8px 10px;min-height:44px;width:100%;font:inherit}
+.select select:focus-visible,.more summary:focus-visible{outline:2px solid #ffe39d;outline-offset:3px}
+.central{display:inline-block;background:#c9b0ff;color:#17112a;padding:8px 11px;border-radius:10px;font-weight:850;max-inline-size:100%}
+.graph{list-style:none;padding:0 0 0 10px;margin:0}
+.graph li{position:relative;display:grid;grid-template-columns:clamp(44px,14vw,76px) minmax(0,1fr);align-items:center;min-height:43px}
+.graph li::before{content:"";position:absolute;inset-block:0;inset-inline-start:0;background:#a78ee4;width:2px}
+.graph li:last-child::before{inset-block-end:50%}
+.edge{display:grid;place-items:center;position:relative}
+.edge::before{content:"";height:2px;background:#a78ee4;position:absolute;inset-inline:0;top:50%}
+.edge b{position:relative;z-index:1;background:#322754;color:#f2eaff;border:1px solid #a78ee4;border-radius:20px;padding:1px 5px;font-size:.8rem;min-width:24px;text-align:center}
+.partner{display:block;position:relative;justify-self:start;margin:5px 0;padding:5px 8px;border:1px solid #7777a1;border-radius:9px;background:#262c50}
+.panel .suggestion{background:#244d48;color:#c9ffec;border-radius:9px;padding:8px 10px}
+.more{margin-top:12px}
+.more summary{cursor:pointer;min-height:44px;padding-block:10px}
+.edge[data-empty="true"]::before{background:none;border-top:2px dashed #8387b1;height:0}
+.srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+

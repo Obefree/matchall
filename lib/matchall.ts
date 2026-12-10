@@ -1,3 +1,4 @@
+import {UNIQUE_TOPICS,curatedAnswer} from "./matchallPools";
 import {groupsFor} from "./matchallMeaning";
 import type {Equivalence} from "./matchallMeaning";
 
@@ -36,9 +37,10 @@ export const TOPICS = [
 ] as const;
 
 export type RoundMode = "match" | "unique";
-export type Stage = "lobby" | "round" | "results" | "finished";
+export type Stage = "lobby" | "round" | "results" | "midpoint" | "finished";
 export type Player = { id: string; name: string };
 export type Round = { topic: string; mode: RoundMode };
+export type MatchConnectionRound = Record<string, string[]>;
 export type Room = {
   version: 2; hostId: string; stage: Stage; players: Player[];
   offers: Record<string, string[]>; picks: Record<string, string>;
@@ -48,6 +50,8 @@ export type Room = {
   equivalences?: Equivalence[];
   pointOverrides?: Record<string,Record<string,boolean>>;
   scoringVersion?: number;
+  phasePlan?: 1;
+  matchConnections?: MatchConnectionRound[];
   revision?: number;
 };
 export function shuffle<T>(input: readonly T[], rng = Math.random): T[] {
@@ -68,8 +72,10 @@ export function cleanAnswers(answers: readonly string[]) {
   if(new Set(values.map(normalize)).size!==3) throw new Error("Три ответа должны отличаться друг от друга.");
   return values;
 }
-export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode, topic = "", merges: Equivalence[] = []): Room["results"] {
-  const keyOf=groupsFor(topic,Object.values(submissions).flat(),merges);
+export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode, topic = "", merges: Equivalence[] = [], curated = false): Room["results"] {
+  const valueOf=(value:string)=>curated?curatedAnswer(topic,value)??value:value;
+  const grouped=groupsFor(topic,Object.values(submissions).flat().map(valueOf),merges.map(([a,b])=>[valueOf(a),valueOf(b)]));
+  const keyOf=(answer:string)=>grouped(valueOf(answer));
   const playersByAnswer=new Map<string,Set<string>>();
   for(const [id,answers] of Object.entries(submissions)) {
     for(const answer of answers) {
@@ -117,15 +123,23 @@ function cleanTopic(topic:string) {
     throw new Error("Введи тему до "+MAX_TOPIC_LENGTH+" символов.");
   return value;
 }
+export function matchPhaseSize(count:number) { return Math.ceil(count/2); }
+
 export function buildRounds(picks: Record<string,string>, count:number, rng = Math.random): Round[] {
   if(!isRoundCount(count))throw new Error("Выбери от 2 до 20 раундов.");
+  const matchCount=matchPhaseSize(count);
   const nominated=uniqueTopics(Object.values(picks));
-  const kept=shuffle(nominated,rng).slice(0,count);
+  const kept=shuffle(nominated,rng).slice(0,matchCount);
   const known=new Set(nominated.map(normalize));
-  const backup=kept.length<count?shuffle(TOPICS.filter(t=>!known.has(normalize(t))),rng).slice(0,count-kept.length):[];
+  const backup=kept.length<matchCount?shuffle(TOPICS.filter(t=>!known.has(normalize(t))),rng).slice(0,matchCount-kept.length):[];
   const topics=backup.length?shuffle([...kept,...backup],rng):kept;
-  const first:RoundMode=rng()<0.5?"match":"unique";
-  return topics.map((topic,i)=>({topic,mode:i%2===0?first:first==="match"?"unique":"match"}));
+  const openKeys=new Set(topics.map(normalize));
+  const shuffled=shuffle(UNIQUE_TOPICS,rng);
+  const pools=[...shuffled.filter(topic=>!openKeys.has(normalize(topic))),...shuffled.filter(topic=>openKeys.has(normalize(topic)))];
+  return [
+    ...topics.map((topic):Round=>({topic,mode:"match"})),
+    ...pools.slice(0,count-matchCount).map((topic):Round=>({topic,mode:"unique"})),
+  ];
 }
 export function createRoom(host: Player, rng = Math.random): Room {
   return {version:2,hostId:host.id,stage:"lobby",players:[host],offers:{[host.id]:shuffle(TOPICS,rng).slice(0,3)},picks:{},rounds:[],
@@ -134,7 +148,7 @@ export function createRoom(host: Player, rng = Math.random): Room {
 export type Action =
  | {type:"join";player:Player} | {type:"begin";id:string;roundCount?:number}
  | {type:"pick";id:string;topic:string;custom?:boolean} | {type:"submit";id:string;roundIndex:number;answers:string[]}
- | {type:"reveal";id:string} | {type:"next";id:string}
+ | {type:"reveal";id:string} | {type:"next";id:string} | {type:"resume";id:string}
  | {type:"merge";id:string;roundIndex:number;first:string;second:string}
  | {type:"resetMerges";id:string;roundIndex:number}
  | {type:"point";id:string;roundIndex:number;playerId:string;answerIndex:number;award:boolean}
@@ -156,7 +170,7 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
     if(room.hostId!==id||room.stage!=="lobby") return room;
     if(room.players.length<2) throw new Error("Нужны хотя бы два игрока.");
     if(Object.keys(room.picks).length<room.players.length) throw new Error("Подожди, пока каждый выберет одну тему.");
-    return {...room,rounds:buildRounds(room.picks,action.roundCount??defaultRoundCount(room.players.length),rng),stage:"round"};
+    return {...room,rounds:buildRounds(room.picks,action.roundCount??defaultRoundCount(room.players.length),rng),stage:"round",phasePlan:1,matchConnections:[]};
   }
   if(action.type==="pick") {
     if(room.stage!=="lobby"||room.picks[id]) return room;
@@ -166,7 +180,14 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
   }
   if(action.type==="submit") {
     if(room.stage!=="round"||room.roundIndex!==action.roundIndex||room.submissions[id]) return room;
-    const submissions={...room.submissions,[id]:cleanAnswers(action.answers)};
+    const round=room.rounds[room.roundIndex];
+    const answers=cleanAnswers(action.answers);
+    if(room.phasePlan&&round.mode==="unique"){
+      const keys=answers.map(a=>curatedAnswer(round.topic,a));
+      if(keys.some(key=>key===null))throw new Error("Нужны три конкретных ответа, которые подходят к теме.");
+      if(new Set(keys).size!==3)throw new Error("Назови три разных варианта, а не разные написания одного ответа.");
+    }
+    const submissions={...room.submissions,[id]:answers};
     return Object.keys(submissions).length<room.players.length ? {...room,submissions} : roundResults(room,submissions);
   }
   if(action.type==="point"||action.type==="resetPoints"){
@@ -202,8 +223,18 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
     if(!Object.keys(room.submissions).length) throw new Error("Нужен хотя бы один сданный ответ.");
     return roundResults(room,room.submissions);
   }
-  if(id!==room.hostId||room.stage!=="results") return room;
+  if(action.type==="resume"){
+    return room.hostId===id&&room.stage==="midpoint"?advanceRound(room):room;
+  }
+  if(action.type!=="next"||id!==room.hostId||room.stage!=="results") return room;
   if(room.roundIndex+1>=room.rounds.length) return {...room,stage:"finished"};
+  if(room.phasePlan&&room.rounds[room.roundIndex].mode==="match"&&room.rounds[room.roundIndex+1].mode==="unique"){
+    return {...room,stage:"midpoint"};
+  }
+  return advanceRound(room);
+}
+
+function advanceRound(room:Room):Room {
   return {...room,stage:"round",roundIndex:room.roundIndex+1,submissions:{},results:{},equivalences:[],pointOverrides:{}};
 }
 
@@ -217,7 +248,21 @@ function recalculateResults(room:Room):Room {
 }
 function roundResults(room: Room, submissions: Room["submissions"]): Room {
   const {mode,topic}=room.rounds[room.roundIndex];
-  const results=scoreRound(submissions,mode,topic,room.equivalences);
+  const results=scoreRound(submissions,mode,topic,room.equivalences,!!room.phasePlan&&mode==="unique");
+  let matchConnections=room.matchConnections;
+  if(mode==="match"&&room.phasePlan){
+    const keyOf=groupsFor(topic,Object.values(submissions).flat(),room.equivalences);
+    const tokens=new Map<string,string>();
+    const row=Object.fromEntries(Object.entries(submissions).map(([id,answers])=>{
+      const keys=[...new Set(answers.map(keyOf))];
+      return [id,keys.map(key=>{
+        if(!tokens.has(key))tokens.set(key,String(tokens.size));
+        return tokens.get(key)!;
+      })];
+    }));
+    matchConnections=[...(matchConnections??[])];
+    matchConnections[room.roundIndex]=row;
+  }
   const totals={...room.totals};
   for(const [id,row] of Object.entries(results)){
     const overrides=room.pointOverrides?.[id];
@@ -227,5 +272,5 @@ function roundResults(room: Room, submissions: Room["submissions"]): Room {
     }
     totals[id]=(totals[id]??0)+row.points;
   }
-  return {...room,stage:"results",submissions,results,totals,scoringVersion:2};
+  return {...room,stage:"results",submissions,results,totals,scoringVersion:2,matchConnections};
 }
