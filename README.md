@@ -10,6 +10,8 @@ Everyone submits three different answers per round. Match awards one point for a
 - `npm test`: rules, both modes, the ten-round limit, stale submissions, and a complete simulated match.
 - `npm run build`: compile the production bundle.
 
-For a two-browser rehearsal, run a Firestore emulator on 127.0.0.1:8080 for the existing Firebase project and run `NEXT_PUBLIC_MATCHALL_EMULATOR=1 npm run dev`. Use separate browser profiles/incognito contexts. The emulator flag is development-only; don't install permissive emulator rules to a live project.
+## Hosting
 
-This is a prototype for trusted groups. Production readiness still requires checking Firebase rules, access control, and server-side handling of secret answers. The UI reveals responses after the round, but the prototype's shared room document is not a security boundary.
+Vercel runs the game and the server-side room API. The dedicated database stores room state for up to 12 hours. Configure MATCHALL_DATABASE_URL, MATCHALL_DATABASE_KEY, and MATCHALL_SERVER_TOKEN as server-only variables; do not use a NEXT_PUBLIC_ prefix. The database policy rejects requests without the server credential. The browser only gets the player's own topic choices and sees other players' answers after the round.
+
+This party-game prototype is for up to 30 players per room.

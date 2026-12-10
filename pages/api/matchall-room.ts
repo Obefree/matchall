@@ -1,0 +1,94 @@
+import type {NextApiRequest,NextApiResponse} from "next";
+import {createHash} from "node:crypto";
+import {applyAction, createRoom} from "../../lib/matchall";
+import type {Action,Room} from "../../lib/matchall";
+
+export const config={api:{bodyParser:{sizeLimit:"5kb"}}};
+type Row={code:string;revision:number;expires_at:string;state:Room};
+class GameError extends Error{constructor(public status:number,message:string){super(message);}}
+
+function idFor(id:string,own:string){return id===own?id:createHash("sha256").update(id).digest("hex").slice(0,20);}
+function forPlayer(room:Room,id:string):Room {
+  const viewKey=(key:string)=>idFor(key,id);
+  const map=<T,>(obj:Record<string,T>)=>Object.fromEntries(Object.entries(obj).map(([k,v])=>[viewKey(k),v]));
+  return {...room,hostId:viewKey(room.hostId),players:room.players.map(p=>({...p,id:viewKey(p.id)})),
+    offers:room.offers[id]?{[id]:room.offers[id]}:{},
+    picks:Object.fromEntries(Object.entries(room.picks).map(([k,v])=>[viewKey(k),k===id?v:"✓"])),
+    submissions:Object.fromEntries(Object.keys(room.submissions).map(k=>[viewKey(k),[]])),
+    results:map(room.results),totals:map(room.totals)};
+}
+
+async function database(search:string,method="GET",body?:unknown) {
+  const url=process.env.MATCHALL_DATABASE_URL,key=process.env.MATCHALL_DATABASE_KEY,token=process.env.MATCHALL_SERVER_TOKEN;
+  if(!url||!key||!token)throw new GameError(503,"Хранилище комнат ещё не подключено.");
+  const response=await fetch(url+"/rest/v1/matchall_rooms"+search,{
+    method, cache:"no-store",
+    headers:{"apikey":key,"x-matchall-server":token,"Content-Type":"application/json","Prefer":"return=representation"},
+    ...(body===undefined?{}:{body:JSON.stringify(body)}),
+  });
+  if(response.status===409)return null;
+  if(!response.ok){console.error("MatchAll database request failed",method,response.status);throw new GameError(503,"Не удалось связаться с хранилищем комнат. Попробуй ещё раз.");}
+  return await response.json() as Row[];
+}
+
+export default async function handler(req:NextApiRequest,res:NextApiResponse){
+  res.setHeader("Cache-Control","private, no-store");
+  try{
+    if(req.method!=="GET"&&req.method!=="POST"){res.setHeader("Allow","GET, POST");throw new GameError(405,"Метод недоступен.");}
+    const code=typeof req.query.code==="string"?req.query.code:"";
+    if(!/^[A-F0-9]{6}$/.test(code))throw new GameError(400,"Проверь код комнаты.");
+    const id=req.headers.authorization?.match(/^Bearer ([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i)?.[1];
+    if(!id)throw new GameError(401,"Войди в комнату заново.");
+    const query="?code=eq."+code;
+    const body=req.body??{};
+    if(req.method==="POST"&&!["create","join","begin","pick","submit","reveal","next"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
+    for(let i=0;i<8;i++){
+      const rows=await database(query);
+      const row=rows?.[0];
+      if(row&&Date.parse(row.expires_at)<Date.now())throw new GameError(404,"Эта комната закрыта.");
+      if(req.method==="GET"){
+        if(!row||!row.state.players.some(p=>p.id===id))throw new GameError(404,"Комната не найдена.");
+        return res.status(200).json(forPlayer(row.state,id));
+      }
+      if(body.type==="create"){
+        if(row)throw new GameError(409,"Этот код занят. Создай комнату заново.");
+        const name=checkedName(body.name);
+        const created=await database("","POST",{code,state:createRoom({id,name})});
+        if(!created?.length)throw new GameError(409,"Этот код занят. Создай комнату заново.");
+        if(Math.random()<0.08){await database("?expires_at=lt."+encodeURIComponent(new Date().toISOString()),"DELETE").catch(()=>{});}
+        return res.status(201).json({ok:true});
+      }
+      if(!row)throw new GameError(404,"Комната не найдена. Проверь код у ведущего.");
+      const room=row.state;
+      let action:Action;
+      if(body.type==="join"){
+        if(room.players.length>=30&&!room.players.some(p=>p.id===id))throw new GameError(409,"В комнате уже 30 игроков.");
+        action={type:"join",player:{id,name:checkedName(body.name)}};
+      } else {
+        if(!room.players.some(p=>p.id===id))throw new GameError(403,"Ты не в этой комнате.");
+        if(body.type==="pick"){
+          if(typeof body.topic!=="string")throw new GameError(400,"Сначала выбери тему.");
+          action={type:"pick",id,topic:body.topic};
+        }else if(body.type==="submit"){
+          if(!Array.isArray(body.answers)||body.answers.length!==3||!body.answers.every((v:unknown)=>typeof v==="string")||!Number.isInteger(body.roundIndex))throw new GameError(400,"Нужны три ответа.");
+          action={type:"submit",id,roundIndex:body.roundIndex,answers:body.answers};
+        } else action={type:body.type,id};
+      }
+      let next:Room;
+      try{next=applyAction(room,action);}catch(error){throw new GameError(409,error instanceof Error?error.message:"Действие недоступно.");}
+      if(next===room)return res.status(200).json({ok:true});
+      const updated=await database(query+"&revision=eq."+row.revision,"PATCH",{revision:row.revision+1,state:next});
+      if(updated?.length)return res.status(200).json({ok:true});
+    }
+    throw new GameError(409,"Комната обновляется. Повтори действие.");
+  }catch(error){
+    if(error instanceof GameError)return res.status(error.status).json({error:error.message});
+    console.error("MatchAll room request failed");
+    return res.status(503).json({error:"Связь с комнатой потеряна. Попробуй ещё раз."});
+  }
+}
+
+function checkedName(value:unknown){
+  if(typeof value!=="string"||!value.trim()||value.trim().length>24)throw new GameError(400,"Введи имя длиной до 24 символов.");
+  return value.trim();
+}

@@ -1,53 +1,38 @@
-import {
-  connectFirestoreEmulator, doc, getFirestore, onSnapshot, runTransaction,
-} from "firebase/firestore";
-import {initFirebase} from "./firebaseConfig";
-import {applyAction, createRoom} from "./matchall";
-import type {Action, Player, Room} from "./matchall";
-
-function database() {
-  initFirebase();
-  const db=getFirestore();
-  if (process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_MATCHALL_EMULATOR === "1") {
-    const global=globalThis as typeof globalThis & {__matchallEmulator?: boolean};
-    if(!global.__matchallEmulator) {
-      connectFirestoreEmulator(db, "127.0.0.1", 8080);
-      global.__matchallEmulator=true;
-    }
+import type {Action,Player,Room} from "./matchall";
+async function request(code:string,id:string,body?:unknown,signal?:AbortSignal) {
+  const res=await fetch("/api/matchall-room?code="+encodeURIComponent(code),{
+    method:body===undefined?"GET":"POST",
+    headers:{"Authorization":"Bearer "+id,"Content-Type":"application/json"},
+    ...(body===undefined?{}:{body:JSON.stringify(body)}),signal,cache:"no-store",
+  });
+  const result=await res.json();
+  if(!res.ok){
+    const error=new Error(result.error||"Не удалось связаться с комнатой.");
+    throw Object.assign(error,{status:res.status});
   }
-  return db;
+  return result;
 }
-export function watchRoom(code: string, receive: (room: Room|null)=>void, error: (e:Error)=>void) {
-  return onSnapshot(doc(database(),"rooms",code), snap=>{
-    const room=snap.data() as Room|undefined;
-    receive(room?.version===2?room:null);
-  }, error);
-}
-export async function enterRoom(code:string, player:Player, create:boolean) {
-  const db=database();
-  const ref=doc(db,"rooms",code);
-  await runTransaction(db,async tx=>{
-    const snap=await tx.get(ref);
-    if(!snap.exists()) {
-      if(!create) throw new Error("Комната не найдена. Проверь код у ведущего.");
-      tx.set(ref,createRoom(player));
-      return;
+export function watchRoom(code:string,receive:(room:Room|null)=>void,error:(e:Error)=>void){
+  const id=sessionStorage.getItem("matchall:"+code);
+  if(!id){receive(null);return ()=>{};}
+  const ctrl=new AbortController();
+  let timer:ReturnType<typeof setTimeout>;
+  const poll=async()=>{
+    try{receive(await request(code,id,undefined,ctrl.signal));}
+    catch(e){
+      if(ctrl.signal.aborted)return;
+      if((e as {status?:number}).status===404){receive(null);return;}
+      error(e instanceof Error?e:new Error("Связь с комнатой потеряна."));
     }
-    const room=snap.data() as Room;
-    if(room.version!==2) throw new Error("Это комната старой версии. Создай новую.");
-    if(create && room.hostId!==player.id) throw new Error("Этот код занят. Создай комнату заново.");
-    const next=applyAction(room,{type:"join",player});
-    if(next!==room) tx.set(ref,next);
-  });
+    if(!ctrl.signal.aborted)timer=setTimeout(poll,document.hidden?10000:1800);
+  };
+  void poll();
+  return ()=>{ctrl.abort();clearTimeout(timer);};
 }
-export async function actInRoom(code:string, action:Action) {
-  const db=database();
-  const ref=doc(db,"rooms",code);
-  await runTransaction(db,async tx=>{
-    const snap=await tx.get(ref);
-    const room=snap.data() as Room|undefined;
-    if(room?.version!==2) throw new Error("Комната не найдена.");
-    const next=applyAction(room,action);
-    if(next!==room) tx.set(ref,next);
-  });
+export async function enterRoom(code:string,player:Player,create:boolean){
+  await request(code,player.id,{type:create?"create":"join",name:player.name});
+}
+export async function actInRoom(code:string,action:Action){
+  if(action.type==="join")throw new Error("Сначала войди в комнату.");
+  await request(code,action.id,action);
 }
