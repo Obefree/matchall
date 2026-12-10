@@ -7,12 +7,12 @@ import {cleanAnswers,defaultRoundCount,matchPhaseSize,MIN_ROUNDS,MAX_ROUNDS,MAX_
 import type {Action,Room} from "../../lib/matchall";
 import s from "../../styles/MatchAll.module.css";
 
-function RoundForm({pending,submit}:{pending:boolean;submit:(answers:string[])=>Promise<void>}) {
+function RoundForm({pending,curatedTopic,submit}:{pending:boolean;curatedTopic?:string;submit:(answers:string[])=>Promise<void>}) {
   const [values,setValues]=useState(["","",""]);
   const [error,setError]=useState("");
   return <form className={s.stack} onSubmit={async e=>{
     e.preventDefault();setError("");
-    try {await submit(cleanAnswers(values));} catch(e) {setError((e as Error).message);}
+    try {await submit(cleanAnswers(values,curatedTopic));} catch(e) {setError((e as Error).message);}
   }}>
     {values.map((value,i)=><label key={i}>Ответ {i+1}
       <input required maxLength={80} value={value} onChange={e=>{
@@ -143,7 +143,7 @@ export default function Game() {
         <p>{round.mode==="match"?"По одному баллу за каждый ответ, который дал хотя бы ещё один игрок.":"Придумай три ответа по теме. Каждый ответ, который не повторился у других, приносит балл."}</p>
         {room.submissions[id]?<p>Ответы приняты. Ждём остальных.</p>:
 
-          <RoundForm key={room.roundIndex} pending={pending} submit={answers=>send({type:"submit",id,roundIndex:room.roundIndex,answers})}/>}
+          <RoundForm key={room.roundIndex} pending={pending} curatedTopic={room.phasePlan&&round.mode==="unique"?round.topic:undefined} submit={answers=>send({type:"submit",id,roundIndex:room.roundIndex,answers})}/>}
         <p className={s.progress}>Сдали ответы: {submitted} из {room.players.length}</p>
         {isHost&&submitted>0&&<button className={s.secondary} disabled={pending} onClick={()=>{
           if(window.confirm("Открыть результаты? Те, кто не успел ответить, получат 0 баллов.")) void send({type:"reveal",id});

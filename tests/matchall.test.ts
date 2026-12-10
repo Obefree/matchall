@@ -220,6 +220,8 @@ test("curated free-text rounds recognize equivalence without a small list of des
  assert.equal(curatedAnswer(country,"любая"),null);
  assert.equal(curatedAnswer("Цвета радуги","Бирюзовый"),null);
  const vowels="Гласные буквы русского алфавита";
+ assert.deepEqual(cleanAnswers(["Е","Ё","Я"],vowels),["Е","Ё","Я"]);
+ assert.throws(()=>cleanAnswers(["Ё","ё","Я"],vowels),/отличаться/);
  const result=scoreRound({a:["Е","А","Я"],b:["Ё","А","О"]},"unique",vowels,[],true);
  assert.deepEqual(result.a.earned,[true,false,true]);
  assert.deepEqual(result.b.earned,[true,false,true]);

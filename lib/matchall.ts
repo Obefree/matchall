@@ -66,10 +66,13 @@ export function normalize(value: string) {
   return value.normalize("NFKC").toLowerCase().replace(/ё/g,"е")
     .trim().replace(/\s+/gu," ").replace(/^[«»"“”„]+|[«»"“”„]+$/gu,"").trim();
 }
-export function cleanAnswers(answers: readonly string[]) {
+export function cleanAnswers(answers: readonly string[], curatedTopic = "") {
   const values=answers.map(a=>a.trim());
   if(values.length!==3 || values.some(a=>!normalize(a)||a.length>80)) throw new Error("Заполни все три ответа (до 80 символов каждый).");
-  if(new Set(values.map(normalize)).size!==3) throw new Error("Три ответа должны отличаться друг от друга.");
+  const distinctKey=curatedTopic==="Гласные буквы русского алфавита"
+    ? (value:string)=>value.normalize("NFC").toLowerCase()
+    : normalize;
+  if(new Set(values.map(distinctKey)).size!==3) throw new Error("Три ответа должны отличаться друг от друга.");
   return values;
 }
 export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode, topic = "", merges: Equivalence[] = [], curated = false): Room["results"] {
@@ -181,7 +184,7 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
   if(action.type==="submit") {
     if(room.stage!=="round"||room.roundIndex!==action.roundIndex||room.submissions[id]) return room;
     const round=room.rounds[room.roundIndex];
-    const answers=cleanAnswers(action.answers);
+    const answers=cleanAnswers(action.answers,room.phasePlan&&round.mode==="unique"?round.topic:"");
     if(room.phasePlan&&round.mode==="unique"){
       const keys=answers.map(a=>curatedAnswer(round.topic,a));
       if(keys.some(key=>key===null))throw new Error("Нужны три конкретных ответа, которые подходят к теме.");
