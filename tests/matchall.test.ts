@@ -50,7 +50,7 @@ test("two players finish a mixed-mode game; stale submission and double advance 
   assert.equal(applyAction(room,{type:"resume",id:"h"}),room);
   const stale=applyAction(room,{type:"submit",id:"h",roundIndex:0,answers:["Чай","Суп","Сыр"]});
   assert.equal(stale,room);
-  room.rounds[1]={topic:"Месяцы, в которые лучше брать отпуск",mode:"unique"};
+  room.rounds[1]={topic:"Месяцы года",mode:"unique"};
   assert.throws(()=>applyAction(room,{type:"submit",id:"h",roundIndex:1,answers:["Вторник","Суп","Нельзя"]}),/подходят к теме/);
   assert.throws(()=>applyAction(room,{type:"submit",id:"h",roundIndex:1,answers:["Март","3й","Апрель"]}),/разных варианта/);
   room=applyAction(room,{type:"submit",id:"h",roundIndex:1,answers:["Март","Май","Июнь"]});
@@ -211,14 +211,14 @@ test("in-progress rooms from the previous release retain their current rules",()
 
 
 test("curated free-text rounds recognize equivalence without a small list of destinations or brands",()=>{
- const country="Страны, куда хочется в отпуск", car="Марки автомобилей для дальнего путешествия";
+ const country="Страны мира", car="Марки автомобилей";
  assert.equal(curatedAnswer(country,"Barbados"),curatedAnswer(country,"Барбадос"));
  assert.equal(curatedAnswer(country,"Fiji"),curatedAnswer(country,"Фиджи"));
  assert.equal(curatedAnswer(country,"Czech Republic"),curatedAnswer(country,"Чехия"));
  assert.equal(curatedAnswer(car,"Škoda"),curatedAnswer(car,"Шкода"));
  assert.notEqual(curatedAnswer(car,"Koenigsegg"),null);
  assert.equal(curatedAnswer(country,"любая"),null);
- assert.equal(curatedAnswer("Цвета радуги для оформления праздника","Бирюзовый"),null);
+ assert.equal(curatedAnswer("Цвета радуги","Бирюзовый"),null);
  const vowels="Гласные буквы русского алфавита";
  const result=scoreRound({a:["Е","А","Я"],b:["Ё","А","О"]},"unique",vowels,[],true);
  assert.deepEqual(result.a.earned,[true,false,true]);

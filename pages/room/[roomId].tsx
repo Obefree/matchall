@@ -44,12 +44,15 @@ function RoundMarker({room}:{room:Room}){
 
 function Leaderboard({room}:{room:Room}){
   const ranking=[...room.players].sort((a,b)=>(room.totals[b.id]||0)-(room.totals[a.id]||0));
+  const best=Math.max(1,...Object.values(room.totals));
   let prev:number|undefined,rank=0;
   return <ol className={s.leaderboard}>{ranking.map((p,i)=>{
     const points=room.totals[p.id]||0;
     if(points!==prev)rank=i+1;
     prev=points;
-    return <li key={p.id}><span>{rank}. {p.name}</span><strong>{points}</strong></li>;
+    return <li key={p.id}><div className={s.scoreLabel}><span>{rank}. {p.name}</span><strong>{points}</strong></div>
+      <span className={s.scoreBar} aria-hidden="true"><span style={{width:100*points/best+"%"}}/></span>
+    </li>;
   })}</ol>;
 }
 
@@ -171,6 +174,10 @@ export default function Game() {
         <RoundMarker room={room}/>
         <h1>Промежуточный итог</h1>
         <p>Совпадения сыграны. Дальше темы с понятными границами, но ответы вы придумываете сами. Балл за ответ, который не повторился у других.</p>
+        <div className={s.phaseRecap} aria-label="Раунды по этапам">
+          <div><strong>{matchPhaseSize(room.rounds.length)}</strong><span>Раундов на совпадения сыграно</span></div>
+          <div><strong>{room.rounds.length-matchPhaseSize(room.rounds.length)}</strong><span>Раундов на уникальность впереди</span></div>
+        </div>
         <Leaderboard room={room}/>
         <MatchConnections players={room.players} rounds={room.matchConnections??[]} viewerId={id}/>
         {isHost?<button className={s.primary} disabled={pending} onClick={()=>void send({type:"resume",id})}>Начать этап уникальных</button>:<p>Ждём, когда ведущий начнёт второй этап.</p>}

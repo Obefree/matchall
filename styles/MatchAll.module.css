@@ -56,3 +56,13 @@
 .roundLabel strong{font-size:clamp(1.3rem,5vw,1.8rem);color:#fff}
 .roundLabel strong span,.roundLabel>span{font-size:.875rem;color:var(--phase);font-weight:770}
 .roundProgress{display:block;width:100%;height:7px;margin-top:8px;accent-color:var(--phase)}
+.leaderboard li{display:grid;gap:7px;min-width:0}
+.scoreLabel{display:flex;align-items:baseline;justify-content:space-between;gap:9px;overflow-wrap:anywhere}
+.scoreLabel strong{font-variant-numeric:tabular-nums}
+.scoreBar,.scoreBar span{display:block;height:6px;border-radius:20px}
+.scoreBar{background:#404770}
+.scoreBar span{background:#8af1cf}
+.phaseRecap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.phaseRecap>div{border:1px solid #5b628e;border-radius:11px;background:#282c51;padding:9px;display:grid;gap:3px;color:#dedbf2;font-size:.84rem;overflow-wrap:anywhere}
+.phaseRecap strong{color:#d3bcff;font-size:1.75rem;line-height:1;font-variant-numeric:tabular-nums}
+.phaseRecap>div+div strong{color:#8af1cf}

@@ -18,21 +18,21 @@ const countries="россия|рф|российская федерация|russi
 
 type Rule={topic:string;kind:"month"|"vowel"|"exact"|"car"|"country";keys?:string};
 const rules:Rule[]=[
-  {topic:"Месяцы, в которые лучше брать отпуск",kind:"month"},
-  {topic:"Дни недели, подходящие для вечеринки",kind:"exact",keys:weekday},
-  {topic:"Цвета радуги для оформления праздника",kind:"exact",keys:rainbow},
+  {topic:"Месяцы года",kind:"month"},
+  {topic:"Дни недели",kind:"exact",keys:weekday},
+  {topic:"Цвета радуги",kind:"exact",keys:rainbow},
   {topic:"Знаки западного зодиака",kind:"exact",keys:zodiac},
   {topic:"Планеты Солнечной системы",kind:"exact",keys:planets},
   {topic:"Названия нот без диезов и бемолей",kind:"exact",keys:notes},
   {topic:"Стороны света, включая промежуточные",kind:"exact",keys:directions},
   {topic:"Шахматные фигуры, включая пешку",kind:"exact",keys:chess},
   {topic:"Достоинства карт стандартной колоды (без мастей)",kind:"exact",keys:cards},
-  {topic:"Материки для большого путешествия",kind:"exact",keys:continents},
+  {topic:"Материки",kind:"exact",keys:continents},
   {topic:"Гласные буквы русского алфавита",kind:"vowel",keys:vowels},
   {topic:"Основные знаки римской записи чисел",kind:"exact",keys:roman},
-  {topic:"На каком этаже девятиэтажки ты бы жил?",kind:"exact",keys:heights},
-  {topic:"Страны, куда хочется в отпуск",kind:"country",keys:countries},
-  {topic:"Марки автомобилей для дальнего путешествия",kind:"car",keys:cars},
+  {topic:"Этажи девятиэтажного дома",kind:"exact",keys:heights},
+  {topic:"Страны мира",kind:"country",keys:countries},
+  {topic:"Марки автомобилей",kind:"car",keys:cars},
 ];
 
 export const UNIQUE_TOPICS=rules.map(r=>r.topic);
