@@ -2,7 +2,7 @@ import {useEffect,useState} from "react";
 import {useRouter} from "next/router";
 import Link from "next/link";
 import {actInRoom,watchRoom} from "../../lib/matchallStore";
-import {cleanAnswers} from "../../lib/matchall";
+import {cleanAnswers,defaultRoundCount,MIN_ROUNDS,MAX_ROUNDS,MAX_TOPIC_LENGTH} from "../../lib/matchall";
 import type {Action,Room} from "../../lib/matchall";
 import s from "../../styles/MatchAll.module.css";
 
@@ -49,9 +49,12 @@ export default function Game() {
   const [pending,setPending]=useState(false);
   const [error,setError]=useState("");
   const [copied,setCopied]=useState(false);
+  const [roundCount,setRoundCount]=useState<number|null>(null);
+  const [customTopic,setCustomTopic]=useState("");
   useEffect(()=>{
     if(!/^[A-Z0-9]{6}$/.test(code)){if(code)setLoaded(true);return;}
     setId(sessionStorage.getItem("matchall:"+code));
+    setRoundCount(null);setCustomTopic("");
     try {
       return watchRoom(code,data=>{setRoom(previous=>!previous||!data||(previous.revision??0)<=(data.revision??0)?data:previous);setLoaded(true);},e=>{setError(e.message);setLoaded(true);});
     } catch (e) {setError((e as Error).message);setLoaded(true);}
@@ -68,6 +71,7 @@ export default function Game() {
   const participant=room?.players.find(p=>p.id===id);
   const isHost=!!id&&room?.hostId===id;
   const round=room?.rounds[room.roundIndex];
+  const selectedRounds=roundCount??defaultRoundCount(room?.players.length??0);
   const submitted=room?Object.keys(room.submissions).length:0;
   const ranking=room?[...room.players].sort((a,b)=>(room.totals[b.id]||0)-(room.totals[a.id]||0)):[];
   let prev:number|undefined,rank=0;
@@ -86,8 +90,19 @@ export default function Game() {
         <ul className={s.chips}>{room.players.map(p=><li key={p.id}>{p.name}{p.id===room.hostId?" · ведущий":""}{room.picks[p.id]?" ✓":""}</li>)}</ul>
         <div className={s.kicker}>Темы выбраны · {Object.keys(room.picks).length} из {room.players.length}</div>
         {room.picks[id]?<p>Твоя тема: <strong>{room.picks[id]}</strong></p>:
-          <><h2>Выбери одну из трёх тем</h2><div className={s.stack}>{room.offers[id]?.map(topic=><button key={topic} className={s.choice} disabled={pending} onClick={()=>void send({type:"pick",id,topic})}>{topic}</button>)}</div></>}
-        {isHost?<button className={s.primary} disabled={pending||room.players.length<2||Object.keys(room.picks).length<room.players.length} onClick={()=>void send({type:"begin",id})}>Начать партию</button>:
+          <><h2>Выбери тему или предложи свою</h2>
+          <div className={s.stack}>{room.offers[id]?.map(topic=><button key={topic} className={s.choice} disabled={pending} onClick={()=>void send({type:"pick",id,topic})}>{topic}</button>)}</div>
+          <form className={s.stack} onSubmit={e=>{e.preventDefault();if(!pending&&customTopic.trim())void send({type:"pick",id,topic:customTopic,custom:true});}}>
+            <label>Своя тема<input maxLength={MAX_TOPIC_LENGTH} required placeholder="Например, что взять на Марс?" value={customTopic} onChange={e=>setCustomTopic(e.target.value)}/></label>
+            <button type="submit" className={s.secondary} disabled={pending||!customTopic.trim()}>Выбрать свою тему</button>
+          </form></>}
+        {isHost?<form className={s.roundSettings} onSubmit={e=>{e.preventDefault();if(!pending&&room.players.length>=2&&Object.keys(room.picks).length>=room.players.length)void send({type:"begin",id,roundCount:selectedRounds});}}>
+          <div className={s.roundHeading}><label htmlFor="round-count">Количество раундов</label><output htmlFor="round-count">{selectedRounds}</output></div>
+          <input type="range" id="round-count" min={MIN_ROUNDS} max={MAX_ROUNDS} step={1} value={selectedRounds} disabled={pending} onChange={e=>setRoundCount(Number(e.target.value))} aria-describedby="round-count-note"/>
+          <div className={s.rangeLimits} aria-hidden="true"><span>{MIN_ROUNDS}</span><span>{MAX_ROUNDS}</span></div>
+          <p id="round-count-note">Если тем меньше, чем раундов, игра добавит случайные. Если больше, выберет нужное число из предложенных.</p>
+          <button type="submit" className={s.primary} disabled={pending||room.players.length<2||Object.keys(room.picks).length<room.players.length}>Начать партию</button>
+        </form>:
           <p>Ведущий начнёт партию, когда все выберут темы.</p>}
       </>:room.stage==="round"&&round?<>
         <div className={s.kicker}>Раунд {room.roundIndex+1} / {room.rounds.length} · {round.mode==="match"?"Совпадения":"Уникальные"}</div>

@@ -126,3 +126,37 @@ test("prior scoring updates the open result without double-counting",()=>{
  assert.deepEqual(updated.totals,{a:6,b:5});
  assert.equal(refreshScoring(updated),updated);
 });
+
+test("host can request exactly 20 rounds from two players, with both brought topics represented",()=>{
+ const rng=()=>0.23;
+ let room=createRoom({id:"host",name:"Host"},rng);
+ room=applyAction(room,{type:"join",player:{id:"guest",name:"Guest"}},rng);
+ room=applyAction(room,{type:"pick",id:"host",topic:room.offers.host[0]},rng);
+ room=applyAction(room,{type:"pick",id:"guest",topic:"  Что взять   на Марс? ",custom:true},rng);
+ assert.equal(room.picks.guest,"Что взять на Марс?");
+ assert.equal(applyAction(room,{type:"begin",id:"guest",roundCount:20},rng),room);
+ for(const roundCount of [0,1,2.1,21,Infinity])assert.throws(()=>applyAction(room,{type:"begin",id:"host",roundCount},rng),/2 до 20/);
+ const playing=applyAction(room,{type:"begin",id:"host",roundCount:20},rng);
+ assert.equal(playing.stage,"round");
+ const topics=playing.rounds.map(r=>r.topic);
+ assert.equal(topics.length,20);
+ assert.equal(new Set(topics).size,20);
+ assert.ok(Object.values(room.picks).every(t=>topics.includes(t)));
+ assert.ok(playing.rounds.every((round,i)=>i===0||round.mode!==playing.rounds[i-1].mode));
+ assert.equal(applyAction(room,{type:"begin",id:"host",roundCount:2},rng).rounds.length,2);
+});
+test("custom topic is validated, immutable, and normalized duplicates get a built-in replacement",()=>{
+ const rng=()=>0.27;
+ let room=createRoom({id:"h",name:"Host"},rng);
+ room=applyAction(room,{type:"join",player:{id:"g",name:"Guest"}},rng);
+ assert.throws(()=>applyAction(room,{type:"pick",id:"h",topic:"Придуманная тема"},rng),/предложи свою/);
+ for(const topic of ["  ","a".repeat(81),"?!","символ"+String.fromCharCode(0x202e)]) {
+  assert.throws(()=>applyAction(room,{type:"pick",id:"h",topic,custom:true},rng),/Введи тему/);
+ }
+ room=applyAction(room,{type:"pick",id:"h",topic:"Ёлки",custom:true},rng);
+ assert.equal(applyAction(room,{type:"pick",id:"h",topic:"Попытка сменить",custom:true},rng),room);
+ room=applyAction(room,{type:"pick",id:"g",topic:"елки",custom:true},rng);
+ const playing=applyAction(room,{type:"begin",id:"h",roundCount:2},rng);
+ assert.equal(playing.rounds.length,2);
+ assert.equal(playing.rounds.filter(r=>["Ёлки","елки"].includes(r.topic)).length,1);
+});

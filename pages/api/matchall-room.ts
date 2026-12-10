@@ -1,6 +1,6 @@
 import type {NextApiRequest,NextApiResponse} from "next";
 import {createHash} from "node:crypto";
-import {applyAction, createRoom, refreshScoring} from "../../lib/matchall";
+import {applyAction, createRoom, refreshScoring, isRoundCount} from "../../lib/matchall";
 import type {Action,Room} from "../../lib/matchall";
 
 export const config={api:{bodyParser:{sizeLimit:"5kb"}}};
@@ -66,9 +66,13 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
         action={type:"join",player:{id,name:checkedName(body.name)}};
       } else {
         if(!room.players.some(p=>p.id===id))throw new GameError(403,"Ты не в этой комнате.");
-        if(body.type==="pick"){
-          if(typeof body.topic!=="string")throw new GameError(400,"Сначала выбери тему.");
-          action={type:"pick",id,topic:body.topic};
+        if(body.type==="begin"){
+          if(room.hostId!==id)throw new GameError(403,"Только ведущий может начать партию.");
+          if(body.roundCount!==undefined&&!isRoundCount(body.roundCount))throw new GameError(400,"Выбери от 2 до 20 раундов.");
+          action={type:"begin",id,roundCount:body.roundCount};
+        }else if(body.type==="pick"){
+          if(typeof body.topic!=="string"||(body.custom!==undefined&&typeof body.custom!=="boolean"))throw new GameError(400,"Сначала выбери или введи тему.");
+          action={type:"pick",id,topic:body.topic,custom:body.custom};
         }else if(body.type==="submit"){
           if(!Array.isArray(body.answers)||body.answers.length!==3||!body.answers.every((v:unknown)=>typeof v==="string")||!Number.isInteger(body.roundIndex))throw new GameError(400,"Нужны три ответа.");
           action={type:"submit",id,roundIndex:body.roundIndex,answers:body.answers};

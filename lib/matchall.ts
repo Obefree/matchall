@@ -92,8 +92,38 @@ export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode
     return [id,{answers,earned,points:earned.filter(Boolean).length}];
   }));
 }
-export function buildRounds(picks: Record<string,string>, rng = Math.random): Round[] {
-  const topics=shuffle([...new Set(Object.values(picks))],rng).slice(0,10);
+export const MIN_ROUNDS = 2;
+export const MAX_ROUNDS = 20;
+export const MAX_TOPIC_LENGTH = 80;
+export function defaultRoundCount(playerCount:number) {
+  return Math.min(10,Math.max(MIN_ROUNDS,playerCount));
+}
+export function isRoundCount(count:unknown):count is number {
+  return typeof count==="number"&&Number.isInteger(count)&&count>=MIN_ROUNDS&&count<=MAX_ROUNDS;
+}
+function uniqueTopics(topics:readonly string[]) {
+  const seen=new Set<string>();
+  return topics.filter(topic=>{
+    const key=normalize(topic);
+    if(!key||seen.has(key))return false;
+    seen.add(key);
+    return true;
+  });
+}
+function cleanTopic(topic:string) {
+  const value=topic.replace(/\s+/gu," ").trim();
+  if(!/[\p{L}\p{N}\p{S}]/u.test(value)||value.length>MAX_TOPIC_LENGTH
+    ||/[\p{Cc}\u202A-\u202E\u2066-\u2069]/u.test(value))
+    throw new Error("Введи тему до "+MAX_TOPIC_LENGTH+" символов.");
+  return value;
+}
+export function buildRounds(picks: Record<string,string>, count:number, rng = Math.random): Round[] {
+  if(!isRoundCount(count))throw new Error("Выбери от 2 до 20 раундов.");
+  const nominated=uniqueTopics(Object.values(picks));
+  const kept=shuffle(nominated,rng).slice(0,count);
+  const known=new Set(nominated.map(normalize));
+  const backup=kept.length<count?shuffle(TOPICS.filter(t=>!known.has(normalize(t))),rng).slice(0,count-kept.length):[];
+  const topics=backup.length?shuffle([...kept,...backup],rng):kept;
   const first:RoundMode=rng()<0.5?"match":"unique";
   return topics.map((topic,i)=>({topic,mode:i%2===0?first:first==="match"?"unique":"match"}));
 }
@@ -102,8 +132,8 @@ export function createRoom(host: Player, rng = Math.random): Room {
     roundIndex:0,submissions:{},results:{},totals:{[host.id]:0}};
 }
 export type Action =
- | {type:"join";player:Player} | {type:"begin";id:string}
- | {type:"pick";id:string;topic:string} | {type:"submit";id:string;roundIndex:number;answers:string[]}
+ | {type:"join";player:Player} | {type:"begin";id:string;roundCount?:number}
+ | {type:"pick";id:string;topic:string;custom?:boolean} | {type:"submit";id:string;roundIndex:number;answers:string[]}
  | {type:"reveal";id:string} | {type:"next";id:string}
  | {type:"merge";id:string;roundIndex:number;first:string;second:string}
  | {type:"resetMerges";id:string;roundIndex:number}
@@ -126,12 +156,13 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
     if(room.hostId!==id||room.stage!=="lobby") return room;
     if(room.players.length<2) throw new Error("Нужны хотя бы два игрока.");
     if(Object.keys(room.picks).length<room.players.length) throw new Error("Подожди, пока каждый выберет одну тему.");
-    return {...room,rounds:buildRounds(room.picks,rng),stage:"round"};
+    return {...room,rounds:buildRounds(room.picks,action.roundCount??defaultRoundCount(room.players.length),rng),stage:"round"};
   }
   if(action.type==="pick") {
     if(room.stage!=="lobby"||room.picks[id]) return room;
-    if(!room.offers[id]?.includes(action.topic)) throw new Error("Выбери одну из своих трёх тем.");
-    return {...room,picks:{...room.picks,[id]:action.topic}};
+    const topic=action.custom?cleanTopic(action.topic):action.topic;
+    if(!action.custom&&!room.offers[id]?.includes(topic)) throw new Error("Выбери одну из трёх тем или предложи свою.");
+    return {...room,picks:{...room.picks,[id]:topic}};
   }
   if(action.type==="submit") {
     if(room.stage!=="round"||room.roundIndex!==action.roundIndex||room.submissions[id]) return room;
