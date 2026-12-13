@@ -1,7 +1,7 @@
 import test from "node:test";
 import {UNIQUE_TOPICS,SHARED_TOPICS,curatedAnswer} from "../lib/matchallPools";
 import assert from "node:assert/strict";
-import {TOPICS,buildRounds,createRoom,applyAction,scoreRound,cleanAnswers,refreshScoring} from "../lib/matchall";
+import {CHILDHOOD_TOPICS,TOPICS,buildRounds,createRoom,applyAction,scoreRound,cleanAnswers,refreshScoring} from "../lib/matchall";
 
 test("each player sees three topics; 12 nominations yield 10 distinct shuffled rounds",()=>{
   const rng=()=>0.37;
@@ -327,4 +327,43 @@ test("letters keep alphabets and Ё separate; Chinese zodiac accepts common alia
   assert.equal(curatedAnswer(zodiac,"кошка"),null);
   const r=scoreRound({a:["Е","Ё","Б"],b:["Е","А","Я"]},"unique",ru,[],true);
   assert.deepEqual(r.a.earned,[false,true,true]);
+});
+
+test("childhood package refreshes lobby offers, clears old picks and stays within the pack",()=>{
+  const rng=()=>0.37;
+  let room=createRoom({id:"h",name:"Host"},rng);
+  room=applyAction(room,{type:"join",player:{id:"p",name:"Player"}},rng);
+  room=applyAction(room,{type:"pick",id:"h",topic:room.offers.h[0]},rng);
+  assert.throws(()=>applyAction(room,{type:"setPack",id:"p",pack:"childhood"},rng),/ведущий/);
+  room=applyAction(room,{type:"setPack",id:"h",pack:"childhood"},rng);
+  assert.deepEqual(room.picks,{});
+  const pool=new Set<string>(CHILDHOOD_TOPICS);
+  assert.equal(pool.size,30);
+  assert.ok(Object.values(room.offers).flat().every(t=>pool.has(t)));
+  room=applyAction(room,{type:"join",player:{id:"q",name:"Q"}},rng);
+  assert.ok(room.offers.q.every(t=>pool.has(t)));
+  for(const p of room.players)room=applyAction(room,{type:"pick",id:p.id,topic:room.offers[p.id][0]},rng);
+  const picks=Object.values(room.picks);
+  room=applyAction(room,{type:"begin",id:"h",roundCount:2,uniqueRoundCount:3},rng);
+  assert.equal(room.rounds.length,5);
+  assert.ok(room.rounds.every(r=>pool.has(r.topic)));
+  assert.equal(new Set(room.rounds.map(r=>r.topic)).size,5);
+  assert.ok(room.rounds.slice(0,2).some(r=>!picks.includes(r.topic)));
+  assert.throws(()=>applyAction(room,{type:"setPack",id:"h",pack:"general"},rng),/лобби/);
+});
+test("childhood supports a custom first prompt and all thirty rounds without repeats",()=>{
+  const own="Любимый запах школьной столовой";
+  const rounds=buildRounds({a:own,b:CHILDHOOD_TOPICS[0]},20,()=>0.37,10,new Set(["a"]),"childhood");
+  assert.equal(rounds.length,30);
+  assert.equal(rounds[0].topic,own);
+  assert.equal(new Set(rounds.map(r=>r.topic)).size,30);
+  assert.ok(rounds.slice(1).every(r=>(CHILDHOOD_TOPICS as readonly string[]).includes(r.topic)));
+  const all=buildRounds({},20,()=>0.37,10,new Set(),"childhood");
+  assert.equal(new Set(all.map(r=>r.topic)).size,30);
+});
+test("returning to general restores standard offers",()=>{
+  let room=createRoom({id:"h",name:"Host"},()=>0.5);
+  room=applyAction(room,{type:"setPack",id:"h",pack:"childhood"},()=>0.5);
+  room=applyAction(room,{type:"setPack",id:"h",pack:"general"},()=>0.5);
+  assert.ok(room.offers.h.every(t=>(TOPICS as readonly string[]).includes(t)));
 });

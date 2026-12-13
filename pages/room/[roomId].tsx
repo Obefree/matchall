@@ -143,9 +143,20 @@ export default function Game() {
         <p>Пусть друзья откроют ссылку или введут код <strong>{code}</strong>.</p>
         <button className={s.secondary} onClick={()=>void copy()}>{copied?"Ссылка скопирована":"Скопировать приглашение"}</button>
         <ul className={s.chips}>{room.players.map(p=><li key={p.id}>{p.name}{p.id===room.hostId?" · ведущий":""}{room.picks[p.id]?" ✓":""}</li>)}</ul>
+        {isHost?<div className={s.roundSettings}>
+          <label style={{display:"flex",alignItems:"center",gap:10,fontWeight:700,cursor:"pointer"}}>
+            <input type="checkbox" checked={room.topicPack==="childhood"} disabled={pending} onChange={e=>{
+              const pack=e.target.checked?"childhood":"general";
+              if(Object.keys(room.picks).length&&!window.confirm("При смене пакета все участники выберут темы заново. Продолжить?"))return;
+              void send({type:"setPack",id,pack});
+            }} style={{width:22,height:22,accentColor:"#c9b0ff"}}/>
+            Тематический пакет «Детство» (30 тем)
+          </label>
+          <p>Оба этапа — из выбранного пакета. Игроки выбирают темы или предлагают свои; часть раундов подбирается случайно.</p>
+        </div>:<p>Пакет тем: <strong>{room.topicPack==="childhood"?"Детство":"Обычный"}</strong></p>}
         <div className={s.kicker}>Темы выбраны · {Object.keys(room.picks).length} из {room.players.length}</div>
         {room.picks[id]?<p>Твоя предложенная тема: <strong>{room.picks[id]}</strong></p>:
-          <><h2>Выбери тему или предложи свою</h2><p>Своя тема может попасть только в первый раунд. Если напишут несколько игроков, игра выберет одну случайно.</p>
+          <><h2>Выбери тему или предложи свою</h2>{room.topicPack==="childhood"&&<p>Воспоминания о детстве. Выбери один из трёх вариантов; часть тем игра добавит случайно.</p>}<p>Своя тема может попасть только в первый раунд. Если напишут несколько игроков, игра выберет одну случайно.</p>
           <div className={s.stack}>{room.offers[id]?.map(topic=><button key={topic} className={s.choice} disabled={pending} onClick={()=>void send({type:"pick",id,topic})}>{topic}</button>)}</div>
           <form className={s.stack} onSubmit={e=>{e.preventDefault();if(!pending&&customTopic.trim())void send({type:"pick",id,topic:customTopic,custom:true});}}>
             <label>Своя тема<input maxLength={MAX_TOPIC_LENGTH} required placeholder="Например, что взять на Марс?" value={customTopic} onChange={e=>setCustomTopic(e.target.value)}/></label>

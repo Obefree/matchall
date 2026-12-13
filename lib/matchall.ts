@@ -32,6 +32,42 @@ export const TOPICS = [
   ...SHARED_TOPICS.map(([match])=>match),
 ] as const;
 
+export const CHILDHOOD_TOPICS = [
+  "Любимая телепередача детства",
+  "Любимый мультфильм детства",
+  "Любимый сказочный персонаж",
+  "Любимый детский фильм",
+  "Любимая компьютерная игра детства",
+  "Любимая игра во дворе",
+  "Любимое семейное блюдо",
+  "Любимые сладости детства",
+  "Блюдо, которое вы терпеть не могли в детстве",
+  "Самый лучший подарок детства",
+  "Игрушка, о которой вы мечтали",
+  "Любимое занятие у бабушки и дедушки",
+  "Самое вкусное блюдо в детском саду",
+  "Самое нелюбимое занятие в детском саду",
+  "Любимый школьный предмет",
+  "Самая частая причина получить замечание",
+  "Кем вы мечтали стать в детстве?",
+  "Что вы коллекционировали в детстве?",
+  "Любимый новогодний мультфильм или фильм",
+  "Самое новогоднее блюдо",
+  "Любимое украшение на ёлке",
+  "Что вы просили у Деда Мороза?",
+  "Кем вы наряжались на новогодний утренник?",
+  "Что обязательно лежало в сладком новогоднем подарке?",
+  "Любимое летнее развлечение в детстве",
+  "Любимое зимнее развлечение в детстве",
+  "Самый запоминающийся запах детства",
+  "Любимый напиток детства",
+  "Чего вы больше всего боялись в детстве?",
+  "Что из детства вы хотели бы вернуть?"
+] as const;
+export type TopicPack = "general" | "childhood";
+export function topicPool(pack:TopicPack="general"):readonly string[] {
+  return pack==="childhood"?CHILDHOOD_TOPICS:TOPICS;
+}
 export type RoundMode = "match" | "unique";
 export type Stage = "lobby" | "round" | "results" | "midpoint" | "finished";
 export type Player = { id: string; name: string };
@@ -39,6 +75,7 @@ export type Round = { topic: string; mode: RoundMode };
 export type MatchConnectionRound = Record<string, string[]>;
 export type Room = {
   version: 2; hostId: string; stage: Stage; players: Player[];
+  topicPack?: TopicPack;
   offers: Record<string, string[]>; picks: Record<string, string>;
   rounds: Round[]; roundIndex: number; submissions: Record<string, string[]>;
   results: Record<string, { answers: string[]; earned: boolean[]; points: number }>;
@@ -134,7 +171,7 @@ export function matchPhaseSize(count:number) { return Math.ceil(count/2); }
 
 export function buildRounds(
   picks:Record<string,string>, count:number, rng=Math.random,
-  uniqueRoundCount?:number, customIds:ReadonlySet<string>=new Set(),
+  uniqueRoundCount?:number, customIds:ReadonlySet<string>=new Set(), pack:TopicPack="general",
 ):Round[] {
   if(!isRoundCount(count))throw new Error("Выбери от 2 до 20 раундов на совпадения.");
   if(uniqueRoundCount!==undefined&&!isUniqueRoundCount(uniqueRoundCount))throw new Error("Выбери от 0 до 10 раундов на уникальность.");
@@ -149,14 +186,20 @@ export function buildRounds(
   const nominated=uniqueTopics(entries.filter(([id])=>!customIds.has(id)).map(([,topic])=>topic))
     .filter(topic=>!ownKeys.has(normalize(topic)));
   const remaining=matchCount-(first?1:0);
-  const kept=shuffle(nominated,rng).slice(0,remaining);
-  const fallback=TOPICS.filter(t=>!known.has(normalize(t)));
-  const backup=kept.length<remaining?shuffle(fallback,rng).slice(0,remaining-kept.length):[];
+  const source=topicPool(pack);
+  const eligible=nominated.filter(topic=>pack==="general"||source.includes(topic));
+  // A themed party always reserves at least one match round for a random prompt.
+  const kept=shuffle(eligible,rng).slice(0,pack==="childhood"?Math.max(0,remaining-1):remaining);
+  const used=new Set([...(first?[normalize(first)]:[]),...kept.map(normalize)]);
+  const fresh=source.filter(t=>!known.has(normalize(t))&&!used.has(normalize(t)));
+  const fallback=pack==="childhood"?[...shuffle(fresh,rng),...shuffle(source.filter(t=>known.has(normalize(t))&&!used.has(normalize(t))),rng)]:shuffle(fresh,rng);
+  const backup=kept.length<remaining?fallback.slice(0,remaining-kept.length):[];
   // A handwritten topic can enter the first matching round only.
   const topics=[...(first?[first]:[]),...(backup.length?shuffle([...kept,...backup],rng):kept)];
   const openKeys=new Set(topics.map(t=>normalize(sharedTopicKey(t))));
-  const shuffled=shuffle(UNIQUE_TOPICS,rng);
-  const pools=[...shuffled.filter(topic=>!openKeys.has(normalize(topic))),...shuffled.filter(topic=>openKeys.has(normalize(topic)))];
+  const shuffled=shuffle(pack==="childhood"?source:UNIQUE_TOPICS,rng);
+  const unused=shuffled.filter(topic=>!openKeys.has(normalize(topic)));
+  const pools=pack==="childhood"?unused:[...unused,...shuffled.filter(topic=>openKeys.has(normalize(topic)))];
   return [
     ...topics.map((topic):Round=>({topic,mode:"match"})),
     ...pools.slice(0,uniqueCount).map((topic):Round=>({topic,mode:"unique"})),
@@ -168,6 +211,7 @@ export function createRoom(host: Player, rng = Math.random): Room {
 }
 export type Action =
  | {type:"join";player:Player} | {type:"begin";id:string;roundCount?:number;uniqueRoundCount?:number}
+ | {type:"setPack";id:string;pack:TopicPack}
  | {type:"pick";id:string;topic:string;custom?:boolean} | {type:"submit";id:string;roundIndex:number;answers:string[]}
  | {type:"reveal";id:string} | {type:"next";id:string} | {type:"resume";id:string}
  | {type:"merge";id:string;roundIndex:number;first:string;second:string}
@@ -180,20 +224,34 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
     if(room.players.some(p=>p.id===action.player.id)) return room;
     if(room.stage!=="lobby") throw new Error("Партия уже началась. Войти можно до выбора тем.");
     const reserved=new Set(Object.values(room.offers).flat());
-    const unused=TOPICS.filter(topic=>!reserved.has(topic));
-    const pool=unused.length>=3 ? unused : TOPICS.filter(topic=>!Object.values(room.picks).includes(topic));
-    const offers={...room.offers,[action.player.id]:shuffle(pool.length>=3?pool:TOPICS,rng).slice(0,3)};
+    const source=topicPool(room.topicPack);
+    const unused=source.filter(topic=>!reserved.has(topic));
+    const pool=unused.length>=3 ? unused : source.filter(topic=>!Object.values(room.picks).includes(topic));
+    const offers={...room.offers,[action.player.id]:shuffle(pool.length>=3?pool:source,rng).slice(0,3)};
     return {...room,players:[...room.players,action.player],offers,totals:{...room.totals,[action.player.id]:0}};
   }
   const {id}=action;
   if(!room.players.some(p=>p.id===id)) throw new Error("Ты не в этой комнате.");
+  if(action.type==="setPack") {
+    if(room.hostId!==id||room.stage!=="lobby")throw new Error("Пакет может менять только ведущий в лобби.");
+    if(action.pack!=="general"&&action.pack!=="childhood")throw new Error("Неизвестный пакет.");
+    if((room.topicPack??"general")===action.pack)return room;
+    const source=topicPool(action.pack);
+    const offers:Room["offers"]={};
+    for(const player of room.players){
+      const reserved=new Set(Object.values(offers).flat());
+      const unused=source.filter(t=>!reserved.has(t));
+      offers[player.id]=shuffle(unused.length>=3?unused:source,rng).slice(0,3);
+    }
+    return {...room,topicPack:action.pack,offers,picks:{}};
+  }
   if(action.type==="begin") {
     if(room.hostId!==id||room.stage!=="lobby") return room;
     if(room.players.length<2) throw new Error("Нужны хотя бы два игрока.");
     if(Object.keys(room.picks).length<room.players.length) throw new Error("Подожди, пока каждый выберет одну тему.");
     const customIds=new Set(Object.entries(room.picks)
       .filter(([id,topic])=>!room.offers[id]?.includes(topic)).map(([id])=>id));
-    const rounds=buildRounds(room.picks,action.roundCount??defaultRoundCount(room.players.length),rng,action.uniqueRoundCount,customIds);
+    const rounds=buildRounds(room.picks,action.roundCount??defaultRoundCount(room.players.length),rng,action.uniqueRoundCount,customIds,room.topicPack);
     return {...room,rounds,stage:"round",phasePlan:1,matchConnections:[]};
   }
   if(action.type==="pick") {
