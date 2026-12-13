@@ -1,6 +1,6 @@
 import type {NextApiRequest,NextApiResponse} from "next";
 import {createHash} from "node:crypto";
-import {applyAction, createRoom, refreshScoring, isRoundCount, isUniqueRoundCount} from "../../lib/matchall";
+import {applyAction, createRoom, refreshScoring, isRoundCount, isUniqueRoundCount, countCustomTopics} from "../../lib/matchall";
 import type {Action,Room} from "../../lib/matchall";
 
 export const config={api:{bodyParser:{sizeLimit:"5kb"}}};
@@ -11,7 +11,7 @@ function idFor(id:string,own:string){return id===own?id:createHash("sha256").upd
 function forPlayer(room:Room,id:string,revision:number):Room {
   const viewKey=(key:string)=>idFor(key,id);
   const map=<T,>(obj:Record<string,T>)=>Object.fromEntries(Object.entries(obj).map(([k,v])=>[viewKey(k),v]));
-  return {...room,pointMerges:undefined,revision,hostId:viewKey(room.hostId),players:room.players.map(p=>({...p,id:viewKey(p.id)})),
+  return {...room,pointMerges:undefined,customPicks:undefined,customTopicCount:countCustomTopics(room),revision,hostId:viewKey(room.hostId),players:room.players.map(p=>({...p,id:viewKey(p.id)})),
     offers:room.offers[id]?{[id]:room.offers[id]}:{},
     picks:Object.fromEntries(Object.entries(room.picks).map(([k,v])=>[viewKey(k),k===id?v:"✓"])),
     submissions:Object.fromEntries(Object.keys(room.submissions).map(k=>[viewKey(k),[]])),
@@ -41,7 +41,7 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
     if(!id)throw new GameError(401,"Войди в комнату заново.");
     const query="?code=eq."+code;
     const body=req.body??{};
-    if(req.method==="POST"&&!["create","join","begin","setPack","pick","submit","reveal","next","resume","merge","resetMerges","point","resetPoints"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
+    if(req.method==="POST"&&!["create","join","begin","setPack","setAllowCustomTopics","pick","submit","reveal","next","resume","merge","resetMerges","point","resetPoints"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
     for(let i=0;i<8;i++){
       const rows=await database(query);
       const row=rows?.[0];
@@ -75,6 +75,10 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
           if(room.hostId!==id)throw new GameError(403,"Только ведущий может менять пакет.");
           if(body.pack!=="general"&&body.pack!=="childhood")throw new GameError(400,"Неизвестный пакет.");
           action={type:"setPack",id,pack:body.pack};
+        }else if(body.type==="setAllowCustomTopics"){
+          if(room.hostId!==id)throw new GameError(403,"Только ведущий может менять настройку своих тем.");
+          if(typeof body.allow!=="boolean")throw new GameError(400,"Неверная настройка своих тем.");
+          action={type:"setAllowCustomTopics",id,allow:body.allow};
         }else if(body.type==="pick"){
           if(typeof body.topic!=="string"||(body.custom!==undefined&&typeof body.custom!=="boolean"))throw new GameError(400,"Сначала выбери или введи тему.");
           action={type:"pick",id,topic:body.topic,custom:body.custom};

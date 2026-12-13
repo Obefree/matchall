@@ -76,6 +76,9 @@ export type MatchConnectionRound = Record<string, string[]>;
 export type Room = {
   version: 2; hostId: string; stage: Stage; players: Player[];
   topicPack?: TopicPack;
+  allowCustomTopics?: boolean;
+  customPicks?: Record<string,boolean>;
+  customTopicCount?: number; // computed in the player-facing view
   offers: Record<string, string[]>; picks: Record<string, string>;
   rounds: Round[]; roundIndex: number; submissions: Record<string, string[]>;
   results: Record<string, { answers: string[]; earned: boolean[]; points: number }>;
@@ -168,6 +171,14 @@ function cleanTopic(topic:string) {
   return value;
 }
 export function matchPhaseSize(count:number) { return Math.ceil(count/2); }
+function customPickIds(room:Room):Set<string>{
+  return new Set(Object.entries(room.picks).filter(([id,topic])=>
+    room.customPicks?.[id]??!room.offers[id]?.includes(topic)).map(([id])=>id));
+}
+export function countCustomTopics(room:Room):number{
+  const ids=customPickIds(room);
+  return uniqueTopics(Object.entries(room.picks).filter(([id])=>ids.has(id)).map(([,topic])=>topic)).length;
+}
 
 export function buildRounds(
   picks:Record<string,string>, count:number, rng=Math.random,
@@ -176,26 +187,26 @@ export function buildRounds(
   if(!isRoundCount(count))throw new Error("Выбери от 2 до 20 раундов на совпадения.");
   if(uniqueRoundCount!==undefined&&!isUniqueRoundCount(uniqueRoundCount))throw new Error("Выбери от 0 до 10 раундов на уникальность.");
   // Older clients sent one total. New clients send both counts independently.
-  const matchCount=uniqueRoundCount===undefined?matchPhaseSize(count):count;
-  const uniqueCount=uniqueRoundCount??count-matchCount;
+  const requestedMatch=uniqueRoundCount===undefined?matchPhaseSize(count):count;
+  const uniqueCount=uniqueRoundCount??count-requestedMatch;
   const entries=Object.entries(picks);
   const own=uniqueTopics(entries.filter(([id])=>customIds.has(id)).map(([,topic])=>topic));
-  const first=shuffle(own,rng)[0];
+  const matchCount=Math.max(requestedMatch,own.length);
+  const mandatory=shuffle(own,rng);
   const known=new Set(Object.values(picks).map(normalize));
   const ownKeys=new Set(own.map(normalize));
   const nominated=uniqueTopics(entries.filter(([id])=>!customIds.has(id)).map(([,topic])=>topic))
     .filter(topic=>!ownKeys.has(normalize(topic)));
-  const remaining=matchCount-(first?1:0);
+  const remaining=matchCount-mandatory.length;
   const source=topicPool(pack);
   const eligible=nominated.filter(topic=>pack==="general"||source.includes(topic));
-  // A themed party always reserves at least one match round for a random prompt.
-  const kept=shuffle(eligible,rng).slice(0,pack==="childhood"?Math.max(0,remaining-1):remaining);
-  const used=new Set([...(first?[normalize(first)]:[]),...kept.map(normalize)]);
+  // Mandatory handwritten topics first, then nominations, then random fill.
+  const kept=shuffle(eligible,rng).slice(0,remaining);
+  const used=new Set([...mandatory.map(normalize),...kept.map(normalize)]);
   const fresh=source.filter(t=>!known.has(normalize(t))&&!used.has(normalize(t)));
   const fallback=pack==="childhood"?[...shuffle(fresh,rng),...shuffle(source.filter(t=>known.has(normalize(t))&&!used.has(normalize(t))),rng)]:shuffle(fresh,rng);
   const backup=kept.length<remaining?fallback.slice(0,remaining-kept.length):[];
-  // A handwritten topic can enter the first matching round only.
-  const topics=[...(first?[first]:[]),...(backup.length?shuffle([...kept,...backup],rng):kept)];
+  const topics=[...mandatory,...(backup.length?shuffle([...kept,...backup],rng):kept)];
   const openKeys=new Set(topics.map(t=>normalize(sharedTopicKey(t))));
   const shuffled=shuffle(pack==="childhood"?source:UNIQUE_TOPICS,rng);
   const unused=shuffled.filter(topic=>!openKeys.has(normalize(topic)));
@@ -212,6 +223,7 @@ export function createRoom(host: Player, rng = Math.random): Room {
 export type Action =
  | {type:"join";player:Player} | {type:"begin";id:string;roundCount?:number;uniqueRoundCount?:number}
  | {type:"setPack";id:string;pack:TopicPack}
+ | {type:"setAllowCustomTopics";id:string;allow:boolean}
  | {type:"pick";id:string;topic:string;custom?:boolean} | {type:"submit";id:string;roundIndex:number;answers:string[]}
  | {type:"reveal";id:string} | {type:"next";id:string} | {type:"resume";id:string}
  | {type:"merge";id:string;roundIndex:number;first:string;second:string}
@@ -243,22 +255,30 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
       const unused=source.filter(t=>!reserved.has(t));
       offers[player.id]=shuffle(unused.length>=3?unused:source,rng).slice(0,3);
     }
-    return {...room,topicPack:action.pack,offers,picks:{}};
+    return {...room,topicPack:action.pack,offers,picks:{},customPicks:{}};
+  }
+  if(action.type==="setAllowCustomTopics"){
+    if(room.hostId!==id||room.stage!=="lobby")throw new Error("Свои темы может включать только ведущий в лобби.");
+    if(typeof action.allow!=="boolean")throw new Error("Неверная настройка своих тем.");
+    if((room.allowCustomTopics!==false)===action.allow)return room;
+    const ids=customPickIds(room);
+    return {...room,allowCustomTopics:action.allow,
+      ...(action.allow?{}:{picks:Object.fromEntries(Object.entries(room.picks).filter(([id])=>!ids.has(id))),customPicks:{}})};
   }
   if(action.type==="begin") {
     if(room.hostId!==id||room.stage!=="lobby") return room;
     if(room.players.length<2) throw new Error("Нужны хотя бы два игрока.");
     if(Object.keys(room.picks).length<room.players.length) throw new Error("Подожди, пока каждый выберет одну тему.");
-    const customIds=new Set(Object.entries(room.picks)
-      .filter(([id,topic])=>!room.offers[id]?.includes(topic)).map(([id])=>id));
+    const customIds=customPickIds(room);
     const rounds=buildRounds(room.picks,action.roundCount??defaultRoundCount(room.players.length),rng,action.uniqueRoundCount,customIds,room.topicPack);
     return {...room,rounds,stage:"round",phasePlan:1,matchConnections:[]};
   }
   if(action.type==="pick") {
     if(room.stage!=="lobby"||room.picks[id]) return room;
+    if(action.custom&&room.allowCustomTopics===false)throw new Error("Ведущий отключил свои темы. Выбери предложенную тему.");
     const topic=action.custom?cleanTopic(action.topic):action.topic;
     if(!action.custom&&!room.offers[id]?.includes(topic)) throw new Error("Выбери одну из трёх тем или предложи свою.");
-    return {...room,picks:{...room.picks,[id]:topic}};
+    return {...room,picks:{...room.picks,[id]:topic},customPicks:{...room.customPicks,[id]:!!action.custom}};
   }
   if(action.type==="submit") {
     if(room.stage!=="round"||room.roundIndex!==action.roundIndex||room.submissions[id]) return room;

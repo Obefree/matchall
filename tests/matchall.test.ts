@@ -245,7 +245,7 @@ test("curated free-text rounds recognize equivalence without a small list of des
  assert.deepEqual(result.b.earned,[true,false,true]);
 });
 
-test("host sets independent match and unique counts; handwritten themes appear only in the opening round",()=>{
+test("host sets independent match and unique counts; all distinct handwritten topics are included",()=>{
  const rng=()=>0.23;
  let room=createRoom({id:"a",name:"A"},rng);
  room=applyAction(room,{type:"join",player:{id:"b",name:"B"}},rng);
@@ -260,9 +260,8 @@ test("host sets independent match and unique counts; handwritten themes appear o
  assert.equal(new Set(playing.rounds.map(r=>r.topic)).size,30);
  assert.equal(playing.rounds.filter(r=>r.mode==="match").length,20);
  assert.ok(playing.rounds.slice(20).every(r=>r.mode==="unique"));
- assert.ok(["Свой вариант A","Свой вариант Б"].includes(playing.rounds[0].topic));
- assert.ok(playing.rounds.slice(1).some(r=>r.topic===suggested));
- assert.ok(playing.rounds.slice(1).every(r=>!r.topic.startsWith("Свой вариант")));
+ assert.deepEqual(new Set(playing.rounds.slice(0,2).map(r=>r.topic)),new Set(["Свой вариант A","Свой вариант Б"]));
+ assert.ok(playing.rounds.slice(2).some(r=>r.topic===suggested));
  const onlyMatch=applyAction(room,{type:"begin",id:"a",roundCount:3,uniqueRoundCount:0},rng);
  assert.deepEqual(onlyMatch.rounds.map(r=>r.mode),["match","match","match"]);
 });
@@ -348,7 +347,7 @@ test("childhood package refreshes lobby offers, clears old picks and stays withi
   assert.equal(room.rounds.length,5);
   assert.ok(room.rounds.every(r=>pool.has(r.topic)));
   assert.equal(new Set(room.rounds.map(r=>r.topic)).size,5);
-  assert.ok(room.rounds.slice(0,2).some(r=>!picks.includes(r.topic)));
+  assert.ok(room.rounds.slice(0,2).every(r=>picks.includes(r.topic)));
   assert.throws(()=>applyAction(room,{type:"setPack",id:"h",pack:"general"},rng),/лобби/);
 });
 test("childhood supports a custom first prompt and all thirty rounds without repeats",()=>{
@@ -366,4 +365,37 @@ test("returning to general restores standard offers",()=>{
   room=applyAction(room,{type:"setPack",id:"h",pack:"childhood"},()=>0.5);
   room=applyAction(room,{type:"setPack",id:"h",pack:"general"},()=>0.5);
   assert.ok(room.offers.h.every(t=>(TOPICS as readonly string[]).includes(t)));
+});
+
+test("custom topics are mandatory even if the host requests too few match rounds",()=>{
+  const picks={a:"Тема А",b:"Тема Б",c:"Тема В",d:"тема а",e:CHILDHOOD_TOPICS[0]};
+  const ids=new Set(["a","b","c","d","e"]);
+  const rounds=buildRounds(picks,2,()=>0.37,2,ids,"childhood");
+  assert.equal(rounds.filter(r=>r.mode==="match").length,4);
+  assert.deepEqual(new Set(rounds.slice(0,4).map(r=>r.topic)),new Set(["Тема А","Тема Б","Тема В",CHILDHOOD_TOPICS[0]]));
+  assert.equal(rounds.length,6);
+});
+test("host can disable custom topics, clearing only custom picks and rejecting new ones",()=>{
+  let room=createRoom({id:"h",name:"Host"},()=>0.37);
+  room=applyAction(room,{type:"join",player:{id:"p",name:"Player"}},()=>0.37);
+  room=applyAction(room,{type:"pick",id:"h",topic:room.offers.h[0]});
+  room=applyAction(room,{type:"pick",id:"p",topic:room.offers.p[0],custom:true});
+  assert.throws(()=>applyAction(room,{type:"setAllowCustomTopics",id:"p",allow:false}),/ведущий/);
+  room=applyAction(room,{type:"setAllowCustomTopics",id:"h",allow:false});
+  assert.equal(room.allowCustomTopics,false);
+  assert.ok(room.picks.h);
+  assert.equal(room.picks.p,undefined);
+  assert.throws(()=>applyAction(room,{type:"pick",id:"p",topic:"Свой вопрос",custom:true}),/отключил/);
+  room=applyAction(room,{type:"pick",id:"p",topic:room.offers.p[0]});
+  assert.equal(applyAction(room,{type:"begin",id:"h",roundCount:2,uniqueRoundCount:0}).rounds.length,2);
+  room=applyAction(room,{type:"setAllowCustomTopics",id:"h",allow:true});
+  assert.equal(room.allowCustomTopics,true);
+});
+test("selected topics take priority over random fillers in childhood",()=>{
+  const picks={a:"Своя тема",b:CHILDHOOD_TOPICS[0],c:CHILDHOOD_TOPICS[1]};
+  const rounds=buildRounds(picks,4,()=>0.37,0,new Set(["a"]),"childhood");
+  assert.equal(rounds[0].topic,picks.a);
+  assert.ok(Object.values(picks).every(t=>rounds.some(r=>r.topic===t)));
+  assert.equal(rounds.length,4);
+  assert.equal(new Set(rounds.map(r=>r.topic)).size,4);
 });

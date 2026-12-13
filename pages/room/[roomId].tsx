@@ -125,6 +125,9 @@ export default function Game() {
   const round=room?.rounds[room.roundIndex];
   const selectedRounds=roundCount??defaultRoundCount(room?.players.length??0);
   const selectedUnique=uniqueRoundCount??Math.floor(defaultRoundCount(room?.players.length??0)/2);
+  const mandatoryCount=room?.customTopicCount??0;
+  const effectiveRounds=Math.max(selectedRounds,mandatoryCount);
+  const allowCustom=room?.allowCustomTopics!==false;
   const matchRounds=room?.rounds.filter(item=>item.mode==="match").length??0;
   const submitted=room?Object.keys(room.submissions).length:0;
   const activeManual=manual&&room?.roundIndex===manual.roundIndex?manual:null;
@@ -152,16 +155,25 @@ export default function Game() {
             }} style={{width:22,height:22,accentColor:"#c9b0ff"}}/>
             Тематический пакет «Детство» (30 тем)
           </label>
-          <p>Оба этапа — из выбранного пакета. Игроки выбирают темы или предлагают свои; часть раундов подбирается случайно.</p>
+          <p>Оба этапа — из выбранного пакета. Свободные места заполняются случайными темами.</p>
+          <label style={{display:"flex",alignItems:"center",gap:10,fontWeight:700,cursor:"pointer"}}>
+            <input type="checkbox" checked={allowCustom} disabled={pending} onChange={e=>{
+              const allow=e.target.checked;
+              if(!allow&&mandatoryCount>0&&!window.confirm("Свои темы будут сняты. Эти игроки смогут выбрать готовые темы. Продолжить?"))return;
+              void send({type:"setAllowCustomTopics",id,allow});
+            }} style={{width:22,height:22,accentColor:"#c9b0ff"}}/>
+            Разрешить свои темы
+          </label>
+          <p>Все разные собственные темы обязательно попадут в игру. Затем — выбранные игроками темы, остаток — случайные.</p>
         </div>:<p>Пакет тем: <strong>{room.topicPack==="childhood"?"Детство":"Обычный"}</strong></p>}
         <div className={s.kicker}>Темы выбраны · {Object.keys(room.picks).length} из {room.players.length}</div>
         {room.picks[id]?<p>Твоя предложенная тема: <strong>{room.picks[id]}</strong></p>:
-          <><h2>Выбери тему или предложи свою</h2>{room.topicPack==="childhood"&&<p>Воспоминания о детстве. Выбери один из трёх вариантов; часть тем игра добавит случайно.</p>}<p>Своя тема может попасть только в первый раунд. Если напишут несколько игроков, игра выберет одну случайно.</p>
+          <><h2>{allowCustom?"Выбери тему или предложи свою":"Выбери тему"}</h2>{room.topicPack==="childhood"&&<p>Воспоминания о детстве. Выбери один из трёх вариантов.</p>}<p>{allowCustom?"Твоя собственная тема обязательно попадёт в игру. Одинаковые темы объединяются.":"Ведущий отключил собственные темы."}</p>
           <div className={s.stack}>{room.offers[id]?.map(topic=><button key={topic} className={s.choice} disabled={pending} onClick={()=>void send({type:"pick",id,topic})}>{topic}</button>)}</div>
-          <form className={s.stack} onSubmit={e=>{e.preventDefault();if(!pending&&customTopic.trim())void send({type:"pick",id,topic:customTopic,custom:true});}}>
+          {allowCustom&&<form className={s.stack} onSubmit={e=>{e.preventDefault();if(!pending&&customTopic.trim())void send({type:"pick",id,topic:customTopic,custom:true});}}>
             <label>Своя тема<input maxLength={MAX_TOPIC_LENGTH} required placeholder="Например, что взять на Марс?" value={customTopic} onChange={e=>setCustomTopic(e.target.value)}/></label>
             <button type="submit" className={s.secondary} disabled={pending||!customTopic.trim()}>Выбрать свою тему</button>
-          </form></>}
+          </form>}</>}
         {isHost?<form className={s.roundSettings} onSubmit={e=>{e.preventDefault();if(!pending&&room.players.length>=2&&Object.keys(room.picks).length>=room.players.length)void send({type:"begin",id,roundCount:selectedRounds,uniqueRoundCount:selectedUnique});}}>
           <div className={s.roundHeading}><label htmlFor="round-count">Раунды на совпадения</label><output htmlFor="round-count">{selectedRounds}</output></div>
           <input type="range" id="round-count" min={MIN_ROUNDS} max={MAX_ROUNDS} step={1} value={selectedRounds} disabled={pending} onChange={e=>setRoundCount(Number(e.target.value))} aria-describedby="round-count-note"/>
@@ -169,7 +181,7 @@ export default function Game() {
           <div className={s.roundSettingsNext}><div className={s.roundHeading}><label htmlFor="unique-round-count">Раунды на уникальность</label><output htmlFor="unique-round-count">{selectedUnique}</output></div>
           <input type="range" id="unique-round-count" min={0} max={MAX_UNIQUE_ROUNDS} step={1} value={selectedUnique} disabled={pending} onChange={e=>setUniqueRoundCount(Number(e.target.value))} aria-describedby="round-count-note"/>
           <div className={s.rangeLimits} aria-hidden="true"><span>0</span><span>{MAX_UNIQUE_ROUNDS}</span></div></div>
-          <p id="round-count-note" role="status">Всего раундов: {selectedRounds+selectedUnique}.{selectedUnique===0?" Второго этапа не будет.":""}</p>
+          <p id="round-count-note" role="status">Всего запланировано раундов: {effectiveRounds+selectedUnique}.{selectedUnique===0?" Второго этапа не будет.":""}{mandatoryCount>selectedRounds?` Раунды на совпадения увеличены до ${effectiveRounds}, чтобы включить все свои темы.`:""}{room.topicPack==="childhood"&&effectiveRounds+selectedUnique>30?" При нехватке разных тем пакета второй этап может быть короче.":""}</p>
           <button type="submit" className={s.primary} disabled={pending||room.players.length<2||Object.keys(room.picks).length<room.players.length}>Начать партию</button>
         </form>:
           <p>Ведущий начнёт партию, когда все выберут темы.</p>}
