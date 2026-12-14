@@ -21,10 +21,7 @@ function RoundForm({pending,curatedTopic,submit}:{pending:boolean;curatedTopic?:
     </label>)}
     <button className={s.primary} disabled={pending}>Сдать ответы</button>
     {error&&<p role="alert" className={s.error}>{error}</p>}
-    {room&&isHost&&room.stage!=="lobby"&&room.stage!=="finished"&&room.roundIndex+1<room.rounds.length&&
-      <button className={s.secondary} onClick={()=>void copy()}>{copied?"Ссылка скопирована":"Пригласить игрока"}</button>}
-    {room&&room.stage!=="lobby"&&room.stage!=="finished"&&waitingPlayers.length>0&&
-      <p className={s.progress}>Со следующего раунда: {waitingPlayers.map(p=>p.name).join(", ")}</p>}
+
   </form>;
 }
 function RoundMarker({room}:{room:Room}){
@@ -121,6 +118,10 @@ export default function Game() {
     </header>
     <section className={s.card}>
     {error&&<p role="alert" className={s.error}>{error}</p>}
+    {room&&isHost&&room.stage!=="lobby"&&room.stage!=="finished"&&room.roundIndex+1<room.rounds.length&&
+      <button className={s.secondary} onClick={()=>void copy()}>{copied?"Ссылка скопирована":"Пригласить игрока"}</button>}
+    {room&&room.stage!=="lobby"&&room.stage!=="finished"&&waitingPlayers.length>0&&
+      <p className={s.progress}>Со следующего раунда: {waitingPlayers.map(p=>p.name).join(", ")}</p>}
     {!loaded?<h1>Открываем комнату…</h1>:!room?<><h1>Комната недоступна</h1><p>Комната закрыта или ведущий удалил тебя из списка игроков.</p><Link className={s.primary} href={"/join?code="+code}>Вернуться ко входу</Link><Link className={s.secondary} href="/join">Другая комната</Link></>:
       !participant||!id?<><h1>Комната {code}</h1><Link className={s.primary} href={"/join?code="+code}>Ввести имя и войти</Link></>:
       room.stage==="lobby"?<>
