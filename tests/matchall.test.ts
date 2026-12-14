@@ -399,3 +399,34 @@ test("selected topics take priority over random fillers in childhood",()=>{
   assert.equal(rounds.length,4);
   assert.equal(new Set(rounds.map(r=>r.topic)).size,4);
 });
+
+test("host selects a whole group directly; each player gets one point and map is updated",()=>{
+ let room=createRoom({id:"a",name:"A"});
+ for(const id of ["b","c"])room=applyAction(room,{type:"join",player:{id,name:id}});
+ room={...room,stage:"round",phasePlan:1,rounds:[{topic:"Любимое блюдо",mode:"match"}]};
+ room=applyAction(room,{type:"submit",id:"a",roundIndex:0,answers:["Борщ","Свекольник","Хлеб"]});
+ room=applyAction(room,{type:"submit",id:"b",roundIndex:0,answers:["Красный суп","Чай","Сыр"]});
+ room=applyAction(room,{type:"submit",id:"c",roundIndex:0,answers:["Свекольный суп","Кофе","Каша"]});
+ const action={type:"groupAnswers" as const,id:"a",roundIndex:0,selected:[{playerId:"a",answerIndex:0},{playerId:"a",answerIndex:1},{playerId:"b",answerIndex:0},{playerId:"c",answerIndex:0}]};
+ assert.equal(applyAction(room,{...action,id:"b"}),room);
+ assert.equal(applyAction(room,{...action,roundIndex:1}),room);
+ assert.throws(()=>applyAction(room,{...action,selected:action.selected.slice(0,2)}),/двух игроков/);
+ const initial=room.totals;
+ room=applyAction(room,action);
+ assert.deepEqual(room.totals,{a:1,b:1,c:1});
+ assert.deepEqual(room.matchConnections![0].a,room.matchConnections![0].b);
+ assert.deepEqual(room.matchConnections![0].b,room.matchConnections![0].c);
+ room=applyAction(room,action);
+ assert.deepEqual(room.totals,{a:1,b:1,c:1});
+ room=applyAction(room,{type:"resetMerges",id:"a",roundIndex:0});
+ assert.deepEqual(room.totals,initial);
+});
+test("grouping during unique rounds removes points for equivalent answers",()=>{
+ let room=createRoom({id:"a",name:"A"});
+ room=applyAction(room,{type:"join",player:{id:"b",name:"B"}});
+ room={...room,stage:"round",phasePlan:1,rounds:[{topic:"Любимое блюдо",mode:"unique"}]};
+ room=applyAction(room,{type:"submit",id:"a",roundIndex:0,answers:["Борщ","Хлеб","Чай"]});
+ room=applyAction(room,{type:"submit",id:"b",roundIndex:0,answers:["Красный суп","Каша","Кофе"]});
+ room=applyAction(room,{type:"groupAnswers",id:"a",roundIndex:0,selected:[{playerId:"a",answerIndex:0},{playerId:"b",answerIndex:0}]});
+ assert.deepEqual(room.totals,{a:2,b:2});
+});

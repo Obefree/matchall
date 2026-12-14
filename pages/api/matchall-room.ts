@@ -1,9 +1,9 @@
 import type {NextApiRequest,NextApiResponse} from "next";
 import {createHash} from "node:crypto";
 import {applyAction, createRoom, refreshScoring, isRoundCount, isUniqueRoundCount, countCustomTopics} from "../../lib/matchall";
-import type {Action,Room} from "../../lib/matchall";
+import type {Action,Room,AnswerRef} from "../../lib/matchall";
 
-export const config={api:{bodyParser:{sizeLimit:"5kb"}}};
+export const config={api:{bodyParser:{sizeLimit:"12kb"}}};
 type Row={code:string;revision:number;expires_at:string;state:Room};
 class GameError extends Error{constructor(public status:number,message:string){super(message);}}
 
@@ -41,7 +41,7 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
     if(!id)throw new GameError(401,"Войди в комнату заново.");
     const query="?code=eq."+code;
     const body=req.body??{};
-    if(req.method==="POST"&&!["create","join","begin","setPack","setAllowCustomTopics","pick","submit","reveal","next","resume","merge","resetMerges","point","resetPoints"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
+    if(req.method==="POST"&&!["create","join","begin","setPack","setAllowCustomTopics","pick","submit","reveal","next","resume","merge","resetMerges","point","resetPoints","groupAnswers"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
     for(let i=0;i<8;i++){
       const rows=await database(query);
       const row=rows?.[0];
@@ -85,6 +85,20 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
         }else if(body.type==="submit"){
           if(!Array.isArray(body.answers)||body.answers.length!==3||!body.answers.every((v:unknown)=>typeof v==="string")||!Number.isInteger(body.roundIndex))throw new GameError(400,"Нужны три ответа.");
           action={type:"submit",id,roundIndex:body.roundIndex,answers:body.answers};
+        }else if(body.type==="groupAnswers"){
+          if(room.hostId!==id)throw new GameError(403,"Только ведущий может менять очки.");
+          if(!Number.isInteger(body.roundIndex)||!Array.isArray(body.selected)||body.selected.length<2||body.selected.length>90)
+            throw new GameError(400,"Выбери не менее двух ответов.");
+          const selected:AnswerRef[]=body.selected.map((ref:unknown)=>{
+            if(!ref||typeof ref!=="object")throw new GameError(400,"Ответ не найден.");
+            const item=ref as Partial<AnswerRef>;
+            const player=room.players.find(p=>idFor(p.id,id)===item.playerId);
+            const index=item.answerIndex;
+            if(!player||typeof index!=="number"||!Number.isInteger(index)||index<0||index>2)
+              throw new GameError(400,"Ответ не найден.");
+            return {playerId:player.id,answerIndex:index};
+          });
+          action={type:"groupAnswers",id,roundIndex:body.roundIndex,selected};
         }else if(body.type==="point"||body.type==="resetPoints"){
           if(room.hostId!==id)throw new GameError(403,"Только ведущий может менять очки.");
           if(!Number.isInteger(body.roundIndex))throw new GameError(400,"Номер раунда не указан.");

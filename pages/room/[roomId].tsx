@@ -4,7 +4,7 @@ import Link from "next/link";
 import {actInRoom,watchRoom} from "../../lib/matchallStore";
 import MatchConnections from "../../components/MatchConnections";
 import {cleanAnswers,defaultRoundCount,MIN_ROUNDS,MAX_ROUNDS,MAX_UNIQUE_ROUNDS,MAX_TOPIC_LENGTH} from "../../lib/matchall";
-import type {Action,Room} from "../../lib/matchall";
+import type {Action,Room,AnswerRef} from "../../lib/matchall";
 import s from "../../styles/MatchAll.module.css";
 
 function RoundForm({pending,curatedTopic,submit}:{pending:boolean;curatedTopic?:string;submit:(answers:string[])=>Promise<void>}) {
@@ -56,40 +56,6 @@ function Leaderboard({room}:{room:Room}){
   })}</ol>;
 }
 
-function MergeAnswers({answers,pending,merges,merge,reset}:{answers:string[];pending:boolean;merges:number;merge:(a:string,b:string)=>void;reset:()=>void}){
-  const [first,setFirst]=useState("");
-  const [second,setSecond]=useState("");
-  return <details className={s.review}>
-    <summary>Объединить одинаковые по смыслу ответы</summary>
-    <p>Если игра не узнала два варианта одного ответа, выбери их. Очки пересчитаются у всех игроков.</p>
-    <form className={s.stack} onSubmit={e=>{e.preventDefault();if(!first||!second||first===second)return;merge(first,second);setFirst("");setSecond("");}}>
-      <label>Первый ответ<select value={first} onChange={e=>setFirst(e.target.value)}>
-        <option value="">Выбери ответ</option>{answers.map(a=><option key={a} value={a}>{a}</option>)}
-      </select></label>
-      <label>Второй ответ<select value={second} onChange={e=>setSecond(e.target.value)}>
-        <option value="">Выбери ответ</option>{answers.filter(a=>a!==first).map(a=><option key={a} value={a}>{a}</option>)}
-      </select></label>
-      <button className={s.secondary} disabled={pending||!first||!second||first===second}>Объединить и пересчитать</button>
-    </form>
-    {merges>0&&<button className={s.secondary} disabled={pending} onClick={reset}>Отменить ручные объединения</button>}
-  </details>;
-}
-function LinkAnswer({room,playerId,answerIndex,pending,onCancel,onLink}:{room:Room;playerId:string;answerIndex:number;pending:boolean;onCancel:()=>void;onLink:(partner:{playerId:string;answerIndex:number})=>void}){
-  const [picked,setPicked]=useState("");
-  const options=room.players.filter(p=>p.id!==playerId).flatMap(p=>(room.results[p.id]?.answers??[]).map((text,index)=>({key:p.id+":"+index,name:p.name,text,playerId:p.id,answerIndex:index})));
-  const selected=options.find(option=>option.key===picked);
-  return <form className={s.stack} onSubmit={e=>{e.preventDefault();if(!pending&&selected)onLink({playerId:selected.playerId,answerIndex:selected.answerIndex});}}>
-    <label>С чем совпал ответ «{room.results[playerId]?.answers[answerIndex]}»?
-      <select autoFocus value={picked} onChange={e=>setPicked(e.target.value)}>
-        <option value="">Выбери ответ другого игрока</option>
-        {options.map(o=><option key={o.key} value={o.key}>{o.name}: {o.text}</option>)}
-      </select>
-    </label>
-    <p>{options.length?"Очки начислятся обоим, и совпадение появится на карте.":"В этом раунде нет ответа другого игрока."}</p>
-    <div><button className={s.secondary} disabled={pending||!selected}>Засчитать совпадение</button>
-    <button type="button" className={s.secondary} onClick={onCancel}>Отмена</button></div>
-  </form>;
-}
 export default function Game() {
   const router=useRouter();
   const code=typeof router.query.roomId==="string"?router.query.roomId.toUpperCase():"";
@@ -99,14 +65,14 @@ export default function Game() {
   const [pending,setPending]=useState(false);
   const [error,setError]=useState("");
   const [copied,setCopied]=useState(false);
-  const [manual,setManual]=useState<{roundIndex:number;playerId:string;answerIndex:number}|null>(null);
+  const [manual,setManual]=useState<{roundIndex:number;selected:AnswerRef[]}|null>(null);
   const [roundCount,setRoundCount]=useState<number|null>(null);
   const [uniqueRoundCount,setUniqueRoundCount]=useState<number|null>(null);
   const [customTopic,setCustomTopic]=useState("");
   useEffect(()=>{
     if(!/^[A-Z0-9]{6}$/.test(code)){if(code)setLoaded(true);return;}
     setId(sessionStorage.getItem("matchall:"+code));
-    setRoundCount(null);setUniqueRoundCount(null);setCustomTopic("");
+    setRoundCount(null);setUniqueRoundCount(null);setCustomTopic("");setManual(null);
     try {
       return watchRoom(code,data=>{setRoom(previous=>!previous||!data||(previous.revision??0)<=(data.revision??0)?data:previous);setLoaded(true);},e=>{setError(e.message);setLoaded(true);});
     } catch (e) {setError((e as Error).message);setLoaded(true);}
@@ -130,7 +96,16 @@ export default function Game() {
   const allowCustom=room?.allowCustomTopics!==false;
   const matchRounds=room?.rounds.filter(item=>item.mode==="match").length??0;
   const submitted=room?Object.keys(room.submissions).length:0;
-  const activeManual=manual&&room?.roundIndex===manual.roundIndex?manual:null;
+  const activeManual=manual&&room?.stage==="results"&&room.roundIndex===manual.roundIndex?manual:null;
+  const selectedAnswers=activeManual?.selected??[];
+  const canGroup=selectedAnswers.length>=2&&(round?.mode!=="match"||new Set(selectedAnswers.map(ref=>ref.playerId)).size>=2);
+  function toggleAnswer(roundIndex:number,ref:AnswerRef){
+    setManual(old=>{
+      const selected=old?.roundIndex===roundIndex?old.selected:[];
+      return {roundIndex,selected:selected.some(item=>item.playerId===ref.playerId&&item.answerIndex===ref.answerIndex)
+        ?selected.filter(item=>item.playerId!==ref.playerId||item.answerIndex!==ref.answerIndex):[...selected,ref]};
+    });
+  }
   const roundConnections=room?.matchConnections?.[room.roundIndex];
   const atHalf=!!room?.phasePlan&&round?.mode==="match"&&room?.rounds[room.roundIndex+1]?.mode==="unique";
   return <main className={s.shell}>
@@ -199,28 +174,37 @@ export default function Game() {
       </>:room.stage==="results"&&round?<>
         <RoundMarker room={room}/>
         <h1>{round.topic}</h1>
-        {isHost&&<p>{round.mode==="match"?"Нажми на ответ, чтобы связать его с ответом другого игрока или снять балл.":"Нажми на ответ, чтобы дать или снять балл."}</p>}
+        {isHost&&<>
+          {!activeManual?<><p>{round.mode==="match"?"Нажми «Добавить ответ», затем отметь совпавшие ответы прямо на карточках. Нажатие на уже зачтённый ответ снимает балл.":"Нажми на ответ, чтобы дать или снять балл. Одинаковые ответы можно объединить."}</p>
+          <button type="button" className={s.secondary} disabled={pending} onClick={()=>setManual({roundIndex:room.roundIndex,selected:[]})}>{round.mode==="match"?"+ Добавить ответ":"Объединить одинаковые ответы"}</button></>:
+          <div className={s.selectionPanel}>
+            <strong>{round.mode==="match"?"Отметь все совпавшие ответы":"Отметь одинаковые ответы"}</strong>
+            <p role="status">Выбрано: {selectedAnswers.length}. {round.mode==="match"?"Нужно минимум два игрока. Один балл каждому за одно совпадение.":"Очки будут пересчитаны по правилам уникальности."}</p>
+            <div className={s.selectionActions}>
+              <button type="button" className={s.primary} disabled={pending||!canGroup} onClick={async()=>{if(await send({type:"groupAnswers",id,roundIndex:room.roundIndex,selected:selectedAnswers}))setManual(null);}}>{round.mode==="match"?"Засчитать как один ответ":"Объединить ответы"}</button>
+              <button type="button" className={s.secondary} disabled={pending} onClick={()=>setManual(null)}>Отмена</button>
+            </div>
+          </div>}
+        </>}
         <div className={s.stack}>{room.players.map(p=>{
           const row=room.results[p.id];
           return <div key={p.id} className={s.result}><div><strong>{p.name}</strong><b>+{row?.points??0}</b></div>
-          {row?<ul className={s.chips}>{row.answers.map((a,i)=><li className={isHost?s.pointCell:row.earned[i]?s.earned:undefined} key={i}>
-          {isHost?<button type="button" className={row.earned[i]?s.pointOn:s.pointOff} disabled={pending}
-           aria-pressed={row.earned[i]} aria-label={(row.earned[i]?"Снять балл":"Дать балл")+": "+a+" ("+p.name+")"}
-           onClick={()=>{if(round.mode==="match"&&!row.earned[i])setManual({roundIndex:room.roundIndex,playerId:p.id,answerIndex:i});else void send({type:"point",id,roundIndex:room.roundIndex,playerId:p.id,answerIndex:i,award:!row.earned[i]});}}>
-            {a}<span aria-hidden="true">{row.earned[i]?" +1":" +"}{room.pointOverrides?.[p.id]?.[i]!==undefined?" ✎":""}</span>
-          </button>:<>{a}{row.earned[i]?" +1":""}</>}
-          </li>)}</ul>:<small>Нет ответа</small>}
-          {isHost&&activeManual?.playerId===p.id&&<LinkAnswer key={activeManual.answerIndex} room={room} playerId={p.id} answerIndex={activeManual.answerIndex} pending={pending}
-            onCancel={()=>setManual(null)} onLink={async partner=>{if(await send({type:"point",id,...activeManual,award:true,partner}))setManual(null);}}/>}
+          {row?<ul className={s.chips}>{row.answers.map((a,i)=>{
+            const selected=selectedAnswers.some(ref=>ref.playerId===p.id&&ref.answerIndex===i);
+            return <li className={isHost?s.pointCell:row.earned[i]?s.earned:undefined} key={i}>
+              {isHost?<button type="button" className={(row.earned[i]?s.pointOn:s.pointOff)+(selected?" "+s.pointSelected:"")} disabled={pending}
+                aria-pressed={activeManual?selected:row.earned[i]} aria-label={(activeManual?(selected?"Убрать из выбора":"Выбрать"):row.earned[i]?"Снять балл":"Дать балл")+": "+a+" ("+p.name+")"}
+                onClick={()=>{if(activeManual||round.mode==="match"&&!row.earned[i])toggleAnswer(room.roundIndex,{playerId:p.id,answerIndex:i});else void send({type:"point",id,roundIndex:room.roundIndex,playerId:p.id,answerIndex:i,award:!row.earned[i]});}}>
+                {a}<span aria-hidden="true">{activeManual?(selected?" ✓":" ○"):row.earned[i]?" +1":" +"}{!activeManual&&room.pointOverrides?.[p.id]?.[i]!==undefined?" ✎":""}</span>
+              </button>:<>{a}{row.earned[i]?" +1":""}</>}
+            </li>;
+          })}</ul>:<small>Нет ответа</small>}
           </div>;
         })}</div>
-        {isHost&&Object.keys(room.pointOverrides??{}).length>0&&<button className={s.secondary} disabled={pending} onClick={()=>void send({type:"resetPoints",id,roundIndex:room.roundIndex})}>Сбросить ручные баллы</button>}
-        {isHost&&Object.values(room.results).flatMap(row=>row.answers).length>1&&
-          <MergeAnswers key={room.roundIndex} answers={[...new Set(Object.values(room.results).flatMap(row=>row.answers))]} pending={pending} merges={room.equivalences?.length??0}
-            merge={(first,second)=>void send({type:"merge",id,roundIndex:room.roundIndex,first,second})}
-            reset={()=>void send({type:"resetMerges",id,roundIndex:room.roundIndex})}/>}
+        {isHost&&!activeManual&&Object.keys(room.pointOverrides??{}).length>0&&<button className={s.secondary} disabled={pending} onClick={()=>void send({type:"resetPoints",id,roundIndex:room.roundIndex})}>Сбросить ручные баллы</button>}
+        {isHost&&!activeManual&&(room.equivalences?.length??0)>0&&<button className={s.secondary} disabled={pending} onClick={()=>void send({type:"resetMerges",id,roundIndex:room.roundIndex})}>Отменить ручные объединения</button>}
         {round.mode==="match"&&roundConnections&&<MatchConnections key={room.roundIndex} players={room.players} rounds={[roundConnections]} viewerId={id} scope="round"/>}
-        {isHost?<button className={s.primary} disabled={pending} onClick={()=>void send({type:"next",id})}>{atHalf?"Показать промежуточный итог":room.roundIndex+1===room.rounds.length?"Подвести итоги":"Следующий раунд"}</button>:<p>Ждём ведущего.</p>}
+        {isHost?<button className={s.primary} disabled={pending||!!activeManual} onClick={()=>void send({type:"next",id})}>{atHalf?"Показать промежуточный итог":room.roundIndex+1===room.rounds.length?"Подвести итоги":"Следующий раунд"}</button>:<p>Ждём ведущего.</p>}
       </>:room.stage==="midpoint"?<>
         <RoundMarker room={room}/>
         <h1>Промежуточный итог</h1>

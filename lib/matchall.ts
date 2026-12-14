@@ -220,6 +220,7 @@ export function createRoom(host: Player, rng = Math.random): Room {
   return {version:2,hostId:host.id,stage:"lobby",players:[host],offers:{[host.id]:shuffle(TOPICS,rng).slice(0,3)},picks:{},rounds:[],
     roundIndex:0,submissions:{},results:{},totals:{[host.id]:0}};
 }
+export type AnswerRef = {playerId:string;answerIndex:number};
 export type Action =
  | {type:"join";player:Player} | {type:"begin";id:string;roundCount?:number;uniqueRoundCount?:number}
  | {type:"setPack";id:string;pack:TopicPack}
@@ -229,7 +230,8 @@ export type Action =
  | {type:"merge";id:string;roundIndex:number;first:string;second:string}
  | {type:"resetMerges";id:string;roundIndex:number}
  | {type:"point";id:string;roundIndex:number;playerId:string;answerIndex:number;award:boolean;partner?:{playerId:string;answerIndex:number}}
- | {type:"resetPoints";id:string;roundIndex:number};
+ | {type:"resetPoints";id:string;roundIndex:number}
+ | {type:"groupAnswers";id:string;roundIndex:number;selected:AnswerRef[]};
 
 export function applyAction(room: Room, action: Action, rng = Math.random): Room {
   if(action.type==="join") {
@@ -291,6 +293,37 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
     }
     const submissions={...room.submissions,[id]:answers};
     return Object.keys(submissions).length<room.players.length ? {...room,submissions} : roundResults(room,submissions);
+  }
+  if(action.type==="groupAnswers"){
+    if(room.stage!=="results"||room.hostId!==id||room.roundIndex!==action.roundIndex)return room;
+    const selected=action.selected;
+    const current=room.rounds[room.roundIndex];
+    if(!Array.isArray(selected)||selected.length<2||selected.length>90||
+       selected.some(ref=>!Number.isInteger(ref.answerIndex)||!room.submissions[ref.playerId]?.[ref.answerIndex])||
+       new Set(selected.map(ref=>ref.playerId+":"+ref.answerIndex)).size!==selected.length)
+      throw new Error("Выбери не менее двух разных ответов.");
+    if(current.mode==="match"&&new Set(selected.map(ref=>ref.playerId)).size<2)
+      throw new Error("Выбери ответы хотя бы двух игроков.");
+    const answers=Object.values(room.submissions).flat();
+    const values=selected.map(ref=>room.submissions[ref.playerId][ref.answerIndex]);
+    const prior=room.equivalences??[];
+    const keyOf=answerKeys(current.topic,answers,[...prior,...(room.pointMerges??[])],!!room.phasePlan&&current.mode==="unique");
+    const keys=new Set(values.map(keyOf));
+    const links:Equivalence[]=[];
+    const linked=new Set([keyOf(values[0])]);
+    for(const value of values.slice(1)){
+      const key=keyOf(value);
+      if(!linked.has(key)){links.push([values[0],value]);linked.add(key);}
+    }
+    // Clear manual overrides only within this semantic group. Scoring then awards
+    // at most one point per player for a matching group, with normal unique rules.
+    const pointOverrides:NonNullable<Room["pointOverrides"]>={};
+    for(const [playerId,overrides] of Object.entries(room.pointOverrides??{})){
+      const kept=Object.fromEntries(Object.entries(overrides).filter(([index])=>
+        !keys.has(keyOf(room.submissions[playerId]?.[Number(index)]??""))));
+      if(Object.keys(kept).length)pointOverrides[playerId]=kept;
+    }
+    return recalculateResults({...room,equivalences:[...prior,...links],pointOverrides});
   }
   if(action.type==="point"||action.type==="resetPoints"){
     if(room.stage!=="results"||room.hostId!==id||room.roundIndex!==action.roundIndex)return room;
