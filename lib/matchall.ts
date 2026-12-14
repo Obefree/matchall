@@ -70,7 +70,7 @@ export function topicPool(pack:TopicPack="general"):readonly string[] {
 }
 export type RoundMode = "match" | "unique";
 export type Stage = "lobby" | "round" | "results" | "midpoint" | "finished";
-export type Player = { id: string; name: string };
+export type Player = { id: string; name: string; startRound?: number };
 export type Round = { topic: string; mode: RoundMode };
 export type MatchConnectionRound = Record<string, string[]>;
 export type Room = {
@@ -234,10 +234,18 @@ export type Action =
  | {type:"resetPoints";id:string;roundIndex:number}
  | {type:"groupAnswers";id:string;roundIndex:number;selected:AnswerRef[]};
 
+export function activePlayers(room:Room):Player[] {
+  return room.players.filter(player=>(player.startRound??0)<=room.roundIndex);
+}
 export function applyAction(room: Room, action: Action, rng = Math.random): Room {
   if(action.type==="join") {
     if(room.players.some(p=>p.id===action.player.id)) return room;
-    if(room.stage!=="lobby") throw new Error("Партия уже началась. Войти можно до выбора тем.");
+    if(room.stage!=="lobby"){
+      if(room.stage==="finished"||room.roundIndex+1>=room.rounds.length)
+        throw new Error("Партия заканчивается. Следующих раундов нет.");
+      const player:Player={id:action.player.id,name:action.player.name,startRound:room.roundIndex+1};
+      return {...room,players:[...room.players,player],totals:{...room.totals,[player.id]:0}};
+    }
     const reserved=new Set(Object.values(room.offers).flat());
     const source=topicPool(room.topicPack);
     const unused=source.filter(topic=>!reserved.has(topic));
@@ -295,6 +303,7 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
   }
   if(action.type==="submit") {
     if(room.stage!=="round"||room.roundIndex!==action.roundIndex||room.submissions[id]) return room;
+    if(!activePlayers(room).some(p=>p.id===id))throw new Error("Ты вступишь в игру со следующего раунда.");
     const round=room.rounds[room.roundIndex];
     const answers=cleanAnswers(action.answers,room.phasePlan&&round.mode==="unique"?round.topic:"");
     if(room.phasePlan&&round.mode==="unique"){
@@ -303,7 +312,7 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
       if(new Set(keys).size!==3)throw new Error("Назови три разных варианта, а не разные написания одного ответа.");
     }
     const submissions={...room.submissions,[id]:answers};
-    return Object.keys(submissions).length<room.players.length ? {...room,submissions} : roundResults(room,submissions);
+    return activePlayers(room).every(p=>!!submissions[p.id]) ? roundResults(room,submissions) : {...room,submissions};
   }
   if(action.type==="groupAnswers"){
     if(room.stage!=="results"||room.hostId!==id||room.roundIndex!==action.roundIndex)return room;

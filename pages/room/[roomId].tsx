@@ -3,7 +3,7 @@ import {useRouter} from "next/router";
 import Link from "next/link";
 import {actInRoom,watchRoom} from "../../lib/matchallStore";
 import MatchConnections from "../../components/MatchConnections";
-import {cleanAnswers,defaultRoundCount,MIN_ROUNDS,MAX_ROUNDS,MAX_UNIQUE_ROUNDS,MAX_TOPIC_LENGTH} from "../../lib/matchall";
+import {activePlayers,cleanAnswers,defaultRoundCount,MIN_ROUNDS,MAX_ROUNDS,MAX_UNIQUE_ROUNDS,MAX_TOPIC_LENGTH} from "../../lib/matchall";
 import type {Action,Room,AnswerRef} from "../../lib/matchall";
 import s from "../../styles/MatchAll.module.css";
 
@@ -21,6 +21,10 @@ function RoundForm({pending,curatedTopic,submit}:{pending:boolean;curatedTopic?:
     </label>)}
     <button className={s.primary} disabled={pending}>Сдать ответы</button>
     {error&&<p role="alert" className={s.error}>{error}</p>}
+    {room&&isHost&&room.stage!=="lobby"&&room.stage!=="finished"&&room.roundIndex+1<room.rounds.length&&
+      <button className={s.secondary} onClick={()=>void copy()}>{copied?"Ссылка скопирована":"Пригласить игрока"}</button>}
+    {room&&room.stage!=="lobby"&&room.stage!=="finished"&&waitingPlayers.length>0&&
+      <p className={s.progress}>Со следующего раунда: {waitingPlayers.map(p=>p.name).join(", ")}</p>}
   </form>;
 }
 function RoundMarker({room}:{room:Room}){
@@ -95,7 +99,10 @@ export default function Game() {
   const effectiveRounds=Math.max(selectedRounds,mandatoryCount);
   const allowCustom=room?.allowCustomTopics!==false;
   const matchRounds=room?.rounds.filter(item=>item.mode==="match").length??0;
-  const submitted=room?Object.keys(room.submissions).length:0;
+  const currentPlayers=room?activePlayers(room):[];
+  const submitted=room?currentPlayers.filter(p=>!!room.submissions[p.id]).length:0;
+  const waitingPlayers=room?room.players.filter(p=>(p.startRound??0)>room.roundIndex):[];
+  const waitingForNext=!!participant&&!!room&&(participant.startRound??0)>room.roundIndex;
   const activeManual=manual&&room?.stage==="results"&&room.roundIndex===manual.roundIndex?manual:null;
   const selectedAnswers=activeManual?.selected??[];
   const canGroup=selectedAnswers.length>=2&&(round?.mode!=="match"||new Set(selectedAnswers.map(ref=>ref.playerId)).size>=2);
@@ -170,16 +177,17 @@ export default function Game() {
         <RoundMarker room={room}/>
         <h1>{round.topic}</h1>
         <p>{round.mode==="match"?"По одному баллу за каждый ответ, который дал хотя бы ещё один игрок.":"Придумай три ответа по теме. Каждый ответ, который не повторился у других, приносит балл."}</p>
-        {room.submissions[id]?<p>Ответы приняты. Ждём остальных.</p>:
+        {waitingForNext?<p role="status">Ты в игре! Начнёшь отвечать со следующего раунда. Пока дождись результатов.</p>:room.submissions[id]?<p>Ответы приняты. Ждём остальных.</p>:
 
           <RoundForm key={room.roundIndex} pending={pending} curatedTopic={room.phasePlan&&round.mode==="unique"?round.topic:undefined} submit={async answers=>{await send({type:"submit",id,roundIndex:room.roundIndex,answers});}}/>}
-        <p className={s.progress}>Сдали ответы: {submitted} из {room.players.length}</p>
+        <p className={s.progress}>Сдали ответы: {submitted} из {currentPlayers.length}</p>
         {isHost&&submitted>0&&<button className={s.secondary} disabled={pending} onClick={()=>{
           if(window.confirm("Открыть результаты? Те, кто не успел ответить, получат 0 баллов.")) void send({type:"reveal",id});
         }}>Открыть результаты досрочно</button>}
       </>:room.stage==="results"&&round?<>
         <RoundMarker room={room}/>
         <h1>{round.topic}</h1>
+        {waitingForNext&&<p role="status">Ты присоединишься к игре со следующего раунда.</p>}
         {isHost&&<>
           {!activeManual?<><p>{round.mode==="match"?"Нажми «Добавить ответ», затем отметь совпавшие ответы прямо на карточках. Нажатие на уже зачтённый ответ снимает балл.":"Нажми на ответ, чтобы дать или снять балл. Одинаковые ответы можно объединить."}</p>
           <button type="button" className={s.secondary} disabled={pending} onClick={()=>setManual({roundIndex:room.roundIndex,selected:[]})}>{round.mode==="match"?"+ Добавить ответ":"Объединить одинаковые ответы"}</button></>:
@@ -192,7 +200,7 @@ export default function Game() {
             </div>
           </div>}
         </>}
-        <div className={s.stack}>{room.players.map(p=>{
+        <div className={s.stack}>{currentPlayers.map(p=>{
           const row=room.results[p.id];
           return <div key={p.id} className={s.result}><div><strong>{p.name}</strong><b>+{row?.points??0}</b></div>
           {row?<ul className={s.chips}>{row.answers.map((a,i)=>{
@@ -209,11 +217,12 @@ export default function Game() {
         })}</div>
         {isHost&&!activeManual&&Object.keys(room.pointOverrides??{}).length>0&&<button className={s.secondary} disabled={pending} onClick={()=>void send({type:"resetPoints",id,roundIndex:room.roundIndex})}>Сбросить ручные баллы</button>}
         {isHost&&!activeManual&&(room.equivalences?.length??0)>0&&<button className={s.secondary} disabled={pending} onClick={()=>void send({type:"resetMerges",id,roundIndex:room.roundIndex})}>Отменить ручные объединения</button>}
-        {round.mode==="match"&&roundConnections&&<MatchConnections key={room.roundIndex} players={room.players} rounds={[roundConnections]} viewerId={id} scope="round"/>}
+        {round.mode==="match"&&roundConnections&&<MatchConnections key={room.roundIndex} players={currentPlayers} rounds={[roundConnections]} viewerId={id} scope="round"/>}
         {isHost?<button className={s.primary} disabled={pending||!!activeManual} onClick={()=>void send({type:"next",id})}>{atHalf?"Показать промежуточный итог":room.roundIndex+1===room.rounds.length?"Подвести итоги":"Следующий раунд"}</button>:<p>Ждём ведущего.</p>}
       </>:room.stage==="midpoint"?<>
         <RoundMarker room={room}/>
         <h1>Промежуточный итог</h1>
+        {waitingForNext&&<p role="status">Ты начнёшь играть со следующего раунда.</p>}
         <p>Совпадения сыграны. Дальше темы с понятными границами, но ответы вы придумываете сами. Балл за ответ, который не повторился у других.</p>
         <div className={s.phaseRecap} aria-label="Раунды по этапам">
           <div><strong>{matchRounds}</strong><span>Раундов на совпадения сыграно</span></div>

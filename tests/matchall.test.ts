@@ -462,3 +462,47 @@ test("removing a ready participant removes their own nomination and allows expli
  assert.equal(room.offers.a.length,3);
  assert.equal(room.picks.a,undefined);
 });
+
+test("late join waits one round, does not block current results, and plays the next round",()=>{
+ let room=createRoom({id:"h",name:"Host"});
+ room=applyAction(room,{type:"join",player:{id:"a",name:"A"}});
+ for(const id of ["h","a"])room=applyAction(room,{type:"pick",id,topic:room.offers[id][0]});
+ room=applyAction(room,{type:"begin",id:"h",roundCount:3,uniqueRoundCount:0});
+ const rounds=room.rounds;
+ room=applyAction(room,{type:"submit",id:"h",roundIndex:0,answers:["Чай","Суп","Сыр"]});
+ room=applyAction(room,{type:"join",player:{id:"b",name:"B"}});
+ assert.equal(room.players.find(p=>p.id==="b")?.startRound,1);
+ assert.equal(room.picks.b,undefined);
+ assert.equal(room.offers.b,undefined);
+ assert.equal(room.totals.b,0);
+ assert.equal(room.rounds,rounds);
+ assert.throws(()=>applyAction(room,{type:"submit",id:"b",roundIndex:0,answers:["Чай","Суп","Сыр"]}),/следующего раунда/);
+ room=applyAction(room,{type:"submit",id:"a",roundIndex:0,answers:["Чай","Кофе","Хлеб"]});
+ assert.equal(room.stage,"results");
+ assert.equal(room.results.b,undefined);
+ assert.equal(room.matchConnections?.[0].b,undefined);
+ room=applyAction(room,{type:"join",player:{id:"c",name:"C"}});
+ room=applyAction(room,{type:"next",id:"h"});
+ assert.equal(room.roundIndex,1);
+ for(const id of ["h","a","b"])room=applyAction(room,{type:"submit",id,roundIndex:1,answers:["Чай","Суп","Сыр"]});
+ assert.equal(room.stage,"round");
+ room=applyAction(room,{type:"submit",id:"c",roundIndex:1,answers:["Чай","Суп","Сыр"]});
+ assert.equal(room.stage,"results");
+ assert.equal(room.results.b.points,3);
+ assert.equal(room.results.c.points,3);
+ assert.equal(applyAction(room,{type:"join",player:{id:"b",name:"B"}}),room);
+});
+test("joining during intermission starts in the first unique round; no new entry on final round",()=>{
+ let room=createRoom({id:"h",name:"Host"});
+ room={...room,players:[...room.players,{id:"a",name:"A"}],stage:"midpoint",phasePlan:1,
+ rounds:[{topic:"Первый",mode:"match"},{topic:"Фрукты",mode:"unique"}]};
+ room=applyAction(room,{type:"join",player:{id:"b",name:"B"}});
+ assert.equal(room.players.find(p=>p.id==="b")?.startRound,1);
+ room=applyAction(room,{type:"resume",id:"h"});
+ assert.equal(room.roundIndex,1);
+ assert.throws(()=>applyAction(room,{type:"join",player:{id:"c",name:"C"}}),/Следующих раундов нет/);
+ room=applyAction(room,{type:"submit",id:"b",roundIndex:1,answers:["Яблоко","Груша","Слива"]});
+ assert.ok(room.submissions.b);
+ assert.equal(applyAction(room,{type:"join",player:{id:"b",name:"B"}}),room);
+ assert.throws(()=>applyAction({...room,stage:"finished"},{type:"join",player:{id:"c",name:"C"}}),/Следующих раундов нет/);
+});
