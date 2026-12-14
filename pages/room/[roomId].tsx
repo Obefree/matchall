@@ -114,13 +114,19 @@ export default function Game() {
     </header>
     <section className={s.card}>
     {error&&<p role="alert" className={s.error}>{error}</p>}
-    {!loaded?<h1>Открываем комнату…</h1>:!room?<><h1>Комната не найдена</h1><Link className={s.primary} href="/join">К экрану входа</Link></>:
+    {!loaded?<h1>Открываем комнату…</h1>:!room?<><h1>Комната недоступна</h1><p>Комната закрыта или ведущий удалил тебя из списка игроков.</p><Link className={s.primary} href={"/join?code="+code}>Вернуться ко входу</Link><Link className={s.secondary} href="/join">Другая комната</Link></>:
       !participant||!id?<><h1>Комната {code}</h1><Link className={s.primary} href={"/join?code="+code}>Ввести имя и войти</Link></>:
       room.stage==="lobby"?<>
         <div className={s.kicker}>Лобби</div><h1>Собираем компанию</h1>
         <p>Пусть друзья откроют ссылку или введут код <strong>{code}</strong>.</p>
         <button className={s.secondary} onClick={()=>void copy()}>{copied?"Ссылка скопирована":"Скопировать приглашение"}</button>
-        <ul className={s.chips}>{room.players.map(p=><li key={p.id}>{p.name}{p.id===room.hostId?" · ведущий":""}{room.picks[p.id]?" ✓":""}</li>)}</ul>
+        <ul className={s.lobbyPlayers}>{room.players.map(p=><li key={p.id}>
+          <div className={s.lobbyPlayerName}><strong>{p.name}{p.id===room.hostId?" · ведущий":""}</strong>
+          <small className={room.picks[p.id]?s.playerReady:undefined}>{room.picks[p.id]?"✓ Тема выбрана":"Выбирает тему"}</small></div>
+          {isHost&&p.id!==room.hostId&&<button type="button" className={s.removePlayer} disabled={pending}
+            aria-label={"Удалить "+p.name+" из комнаты"} onClick={()=>{if(window.confirm("Удалить игрока «"+p.name+"» из комнаты?"))void send({type:"removePlayer",id,playerId:p.id});}}>Удалить ×</button>}
+        </li>)}</ul>
+        {isHost&&<p>Если игрок ушёл или вошёл дважды, удали лишнего участника. Остальные сохранят свои темы.</p>}
         {isHost?<div className={s.roundSettings}>
           <label style={{display:"flex",alignItems:"center",gap:10,fontWeight:700,cursor:"pointer"}}>
             <input type="checkbox" checked={room.topicPack==="childhood"} disabled={pending} onChange={e=>{

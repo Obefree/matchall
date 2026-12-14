@@ -41,7 +41,7 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
     if(!id)throw new GameError(401,"Войди в комнату заново.");
     const query="?code=eq."+code;
     const body=req.body??{};
-    if(req.method==="POST"&&!["create","join","begin","setPack","setAllowCustomTopics","pick","submit","reveal","next","resume","merge","resetMerges","point","resetPoints","groupAnswers"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
+    if(req.method==="POST"&&!["create","join","begin","removePlayer","setPack","setAllowCustomTopics","pick","submit","reveal","next","resume","merge","resetMerges","point","resetPoints","groupAnswers"].includes(body.type))throw new GameError(400,"Неизвестное действие.");
     for(let i=0;i<8;i++){
       const rows=await database(query);
       const row=rows?.[0];
@@ -71,6 +71,14 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
           if(body.roundCount!==undefined&&!isRoundCount(body.roundCount))throw new GameError(400,"Выбери от 2 до 20 раундов.");
           if(body.uniqueRoundCount!==undefined&&!isUniqueRoundCount(body.uniqueRoundCount))throw new GameError(400,"Выбери от 0 до 10 раундов на уникальность.");
           action={type:"begin",id,roundCount:body.roundCount,uniqueRoundCount:body.uniqueRoundCount};
+        }else if(body.type==="removePlayer"){
+          if(room.hostId!==id)throw new GameError(403,"Только ведущий может удалять игроков.");
+          if(room.stage!=="lobby")throw new GameError(409,"Удалять игроков можно до начала партии.");
+          if(typeof body.playerId!=="string")throw new GameError(400,"Игрок не найден.");
+          const player=room.players.find(p=>idFor(p.id,id)===body.playerId);
+          if(!player)throw new GameError(404,"Игрок уже покинул комнату.");
+          if(player.id===room.hostId)throw new GameError(400,"Ведущего нельзя удалить.");
+          action={type:"removePlayer",id,playerId:player.id};
         }else if(body.type==="setPack"){
           if(room.hostId!==id)throw new GameError(403,"Только ведущий может менять пакет.");
           if(body.pack!=="general"&&body.pack!=="childhood")throw new GameError(400,"Неизвестный пакет.");

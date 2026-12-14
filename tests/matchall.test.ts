@@ -430,3 +430,35 @@ test("grouping during unique rounds removes points for equivalent answers",()=>{
  room=applyAction(room,{type:"groupAnswers",id:"a",roundIndex:0,selected:[{playerId:"a",answerIndex:0},{playerId:"b",answerIndex:0}]});
  assert.deepEqual(room.totals,{a:2,b:2});
 });
+
+test("host can remove an abandoned player and start with the remaining ready participants",()=>{
+ let room=createRoom({id:"h",name:"Host"},()=>0.4);
+ for(const id of ["a","b"])room=applyAction(room,{type:"join",player:{id,name:id}},()=>0.4);
+ for(const id of ["h","a"])room=applyAction(room,{type:"pick",id,topic:room.offers[id][0]});
+ assert.throws(()=>applyAction(room,{type:"begin",id:"h"}),/каждый/);
+ assert.throws(()=>applyAction(room,{type:"removePlayer",id:"a",playerId:"b"}),/ведущий/);
+ assert.throws(()=>applyAction(room,{type:"removePlayer",id:"h",playerId:"h"}),/нельзя/);
+ const kept=room.picks;
+ room=applyAction(room,{type:"removePlayer",id:"h",playerId:"b"});
+ assert.deepEqual(room.players.map(p=>p.id),["h","a"]);
+ assert.deepEqual(room.picks,kept);
+ assert.equal(room.offers.b,undefined);
+ assert.equal(room.totals.b,undefined);
+ assert.equal(applyAction(room,{type:"removePlayer",id:"h",playerId:"b"}),room);
+ room=applyAction(room,{type:"begin",id:"h"});
+ assert.equal(room.stage,"round");
+ assert.throws(()=>applyAction(room,{type:"removePlayer",id:"h",playerId:"a"}),/лобби/);
+});
+test("removing a ready participant removes their own nomination and allows explicit rejoin",()=>{
+ let room=createRoom({id:"h",name:"Host"});
+ room=applyAction(room,{type:"join",player:{id:"a",name:"A"}});
+ room=applyAction(room,{type:"pick",id:"a",topic:"Собственная тема ушедшего",custom:true});
+ room=applyAction(room,{type:"removePlayer",id:"h",playerId:"a"});
+ assert.equal(room.picks.a,undefined);
+ assert.equal(room.customPicks?.a,undefined);
+ assert.throws(()=>applyAction(room,{type:"pick",id:"a",topic:"Ещё тема",custom:true}),/не в этой комнате/);
+ room=applyAction(room,{type:"join",player:{id:"a",name:"A"}});
+ assert.equal(room.players.length,2);
+ assert.equal(room.offers.a.length,3);
+ assert.equal(room.picks.a,undefined);
+});

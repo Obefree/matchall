@@ -223,6 +223,7 @@ export function createRoom(host: Player, rng = Math.random): Room {
 export type AnswerRef = {playerId:string;answerIndex:number};
 export type Action =
  | {type:"join";player:Player} | {type:"begin";id:string;roundCount?:number;uniqueRoundCount?:number}
+ | {type:"removePlayer";id:string;playerId:string}
  | {type:"setPack";id:string;pack:TopicPack}
  | {type:"setAllowCustomTopics";id:string;allow:boolean}
  | {type:"pick";id:string;topic:string;custom?:boolean} | {type:"submit";id:string;roundIndex:number;answers:string[]}
@@ -246,6 +247,16 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
   }
   const {id}=action;
   if(!room.players.some(p=>p.id===id)) throw new Error("Ты не в этой комнате.");
+  if(action.type==="removePlayer"){
+    if(room.hostId!==id||room.stage!=="lobby")throw new Error("Удалять игроков может только ведущий в лобби.");
+    if(action.playerId===room.hostId)throw new Error("Ведущего нельзя удалить из комнаты.");
+    if(!room.players.some(p=>p.id===action.playerId))return room;
+    const without=<T,>(record:Record<string,T>)=>Object.fromEntries(Object.entries(record).filter(([key])=>key!==action.playerId));
+    return {...room,players:room.players.filter(p=>p.id!==action.playerId),
+      offers:without(room.offers),picks:without(room.picks),customPicks:without(room.customPicks??{}),
+      totals:without(room.totals),submissions:without(room.submissions),results:without(room.results),
+      pointOverrides:without(room.pointOverrides??{})};
+  }
   if(action.type==="setPack") {
     if(room.hostId!==id||room.stage!=="lobby")throw new Error("Пакет может менять только ведущий в лобби.");
     if(action.pack!=="general"&&action.pack!=="childhood")throw new Error("Неизвестный пакет.");
