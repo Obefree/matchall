@@ -74,7 +74,41 @@ const rules:Rule[]=[
 // Keep retired rules for parties created before the topic update.
 const retiredUnique=new Set(["Дни недели","Цвета радуги","Планеты Солнечной системы","Названия нот без диезов и бемолей","Стороны света, включая промежуточные","Шахматные фигуры, включая пешку","Материки","Гласные буквы русского алфавита","Основные знаки римской записи чисел","Этажи девятиэтажного дома"]);
 export const UNIQUE_TOPICS=rules.filter(r=>!retiredUnique.has(r.topic)).map(r=>r.topic);
-const ruleMap=new Map(rules.map(r=>[r.topic,r]));
+// The childhood pool is separate from the general uniqueness bank.
+export const CHILDHOOD_UNIQUE_TOPICS = [
+  "Детские журналы",
+  "Герои детских книг",
+  "Герои детских фильмов",
+  "Герои советских мультфильмов",
+  "Герои мультфильмов Disney",
+  "Детские телепередачи",
+  "Названия детских сказок",
+  "Злодеи из детских сказок",
+  "Марки и серии игрушек",
+  "Коллекционные игрушки из Kinder Surprise",
+  "Названия шоколадных батончиков",
+  "Названия жевательных резинок",
+  "Вкусы жевательной резинки",
+  "Марки мороженого из детства",
+  "Предметы школьного портфеля",
+  "Школьные предметы",
+  "Блюда из школьной столовой",
+  "Предметы на детской площадке",
+  "Предметы в детском саду",
+  "Детские музыкальные инструменты",
+  "Ёлочные украшения",
+  "Костюмы для новогодних утренников",
+  "Герои новогодних фильмов",
+  "Названия новогодних фильмов",
+  "Зимний детский инвентарь",
+  "Детские песни",
+  "Авторы детских книг",
+  "Названия детских энциклопедий",
+  "Вещи, которые коллекционировали в детстве",
+  "Предметы техники из детства"
+] as const;
+const childhoodRules:Rule[]=CHILDHOOD_UNIQUE_TOPICS.map(topic=>({topic,kind:"open"}));
+const ruleMap=new Map([...rules,...childhoodRules].map(r=>[r.topic,r]));
 const aliasCache=new Map<string,Map<string,string>>();
 function aliasMap(rule:Rule){
  let lookup=aliasCache.get(rule.topic);

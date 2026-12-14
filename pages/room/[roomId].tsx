@@ -142,9 +142,9 @@ export default function Game() {
               if(Object.keys(room.picks).length&&!window.confirm("При смене пакета все участники выберут темы заново. Продолжить?"))return;
               void send({type:"setPack",id,pack});
             }} style={{width:22,height:22,accentColor:"#c9b0ff"}}/>
-            Тематический пакет «Детство» (30 тем)
+            Тематический пакет «Детство» (60 тем)
           </label>
-          <p>Оба этапа — из выбранного пакета. Свободные места заполняются случайными темами.</p>
+          <p>Для совпадений и уникальности — отдельные банки по 30 тем. Свободные места заполняются случайными темами.</p>
           <label style={{display:"flex",alignItems:"center",gap:10,fontWeight:700,cursor:"pointer"}}>
             <input type="checkbox" checked={allowCustom} disabled={pending} onChange={e=>{
               const allow=e.target.checked;
@@ -170,7 +170,7 @@ export default function Game() {
           <div className={s.roundSettingsNext}><div className={s.roundHeading}><label htmlFor="unique-round-count">Раунды на уникальность</label><output htmlFor="unique-round-count">{selectedUnique}</output></div>
           <input type="range" id="unique-round-count" min={0} max={MAX_UNIQUE_ROUNDS} step={1} value={selectedUnique} disabled={pending} onChange={e=>setUniqueRoundCount(Number(e.target.value))} aria-describedby="round-count-note"/>
           <div className={s.rangeLimits} aria-hidden="true"><span>0</span><span>{MAX_UNIQUE_ROUNDS}</span></div></div>
-          <p id="round-count-note" role="status">Всего запланировано раундов: {effectiveRounds+selectedUnique}.{selectedUnique===0?" Второго этапа не будет.":""}{mandatoryCount>selectedRounds?` Раунды на совпадения увеличены до ${effectiveRounds}, чтобы включить все свои темы.`:""}{room.topicPack==="childhood"&&effectiveRounds+selectedUnique>30?" При нехватке разных тем пакета второй этап может быть короче.":""}</p>
+          <p id="round-count-note" role="status">Всего запланировано раундов: {effectiveRounds+selectedUnique}.{selectedUnique===0?" Второго этапа не будет.":""}{mandatoryCount>selectedRounds?` Раунды на совпадения увеличены до ${effectiveRounds}, чтобы включить все свои темы.`:""}</p>
           <button type="submit" className={s.primary} disabled={pending||room.players.length<2||Object.keys(room.picks).length<room.players.length}>Начать партию</button>
         </form>:
           <p>Ведущий начнёт партию, когда все выберут темы.</p>}

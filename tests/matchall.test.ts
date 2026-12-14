@@ -1,3 +1,4 @@
+import {CHILDHOOD_UNIQUE_TOPICS,curatedAnswer as childhoodCuratedAnswer} from "../lib/matchallPools";
 import test from "node:test";
 import {UNIQUE_TOPICS,SHARED_TOPICS,curatedAnswer} from "../lib/matchallPools";
 import assert from "node:assert/strict";
@@ -345,7 +346,8 @@ test("childhood package refreshes lobby offers, clears old picks and stays withi
   const picks=Object.values(room.picks);
   room=applyAction(room,{type:"begin",id:"h",roundCount:2,uniqueRoundCount:3},rng);
   assert.equal(room.rounds.length,5);
-  assert.ok(room.rounds.every(r=>pool.has(r.topic)));
+  assert.ok(room.rounds.filter(r=>r.mode==="match").every(r=>pool.has(r.topic)));
+  assert.ok(room.rounds.filter(r=>r.mode==="unique").every(r=>(CHILDHOOD_UNIQUE_TOPICS as readonly string[]).includes(r.topic)));
   assert.equal(new Set(room.rounds.map(r=>r.topic)).size,5);
   assert.ok(room.rounds.slice(0,2).every(r=>picks.includes(r.topic)));
   assert.throws(()=>applyAction(room,{type:"setPack",id:"h",pack:"general"},rng),/лобби/);
@@ -356,7 +358,8 @@ test("childhood supports a custom first prompt and all thirty rounds without rep
   assert.equal(rounds.length,30);
   assert.equal(rounds[0].topic,own);
   assert.equal(new Set(rounds.map(r=>r.topic)).size,30);
-  assert.ok(rounds.slice(1).every(r=>(CHILDHOOD_TOPICS as readonly string[]).includes(r.topic)));
+  assert.ok(rounds.slice(1,20).every(r=>(CHILDHOOD_TOPICS as readonly string[]).includes(r.topic)));
+  assert.ok(rounds.slice(20).every(r=>(CHILDHOOD_UNIQUE_TOPICS as readonly string[]).includes(r.topic)));
   const all=buildRounds({},20,()=>0.37,10,new Set(),"childhood");
   assert.equal(new Set(all.map(r=>r.topic)).size,30);
 });
@@ -505,4 +508,19 @@ test("joining during intermission starts in the first unique round; no new entry
  assert.ok(room.submissions.b);
  assert.equal(applyAction(room,{type:"join",player:{id:"b",name:"B"}}),room);
  assert.throws(()=>applyAction({...room,stage:"finished"},{type:"join",player:{id:"c",name:"C"}}),/Следующих раундов нет/);
+});
+
+test("childhood uniqueness has exactly thirty independent approved topics and open answers",()=>{
+ assert.equal(CHILDHOOD_UNIQUE_TOPICS.length,30);
+ assert.equal(new Set(CHILDHOOD_UNIQUE_TOPICS).size,30);
+ assert.ok(CHILDHOOD_UNIQUE_TOPICS.every(t=>!(CHILDHOOD_TOPICS as readonly string[]).includes(t)));
+ assert.equal(childhoodCuratedAnswer("Детские журналы","Мурзилка"),"мурзилка");
+ assert.equal(childhoodCuratedAnswer("Герои детских книг","Незнайка"),"незнайка");
+ assert.equal(childhoodCuratedAnswer("Герои детских фильмов","Электроник"),"электроник");
+ assert.equal(childhoodCuratedAnswer("Детские журналы","все"),null);
+ const own=Object.fromEntries(Array.from({length:30},(_,i)=>["p"+i,"Моя тема "+i]));
+ const rounds=buildRounds(own,20,()=>0.37,10,new Set(Object.keys(own)),"childhood");
+ assert.equal(rounds.filter(r=>r.mode==="match").length,30);
+ assert.equal(rounds.filter(r=>r.mode==="unique").length,10);
+ assert.ok(rounds.filter(r=>r.mode==="unique").every(r=>(CHILDHOOD_UNIQUE_TOPICS as readonly string[]).includes(r.topic)));
 });

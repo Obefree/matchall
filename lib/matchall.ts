@@ -1,4 +1,4 @@
-import {UNIQUE_TOPICS,SHARED_TOPICS,sharedTopicKey,curatedAnswer} from "./matchallPools";
+import {UNIQUE_TOPICS,CHILDHOOD_UNIQUE_TOPICS,SHARED_TOPICS,sharedTopicKey,curatedAnswer} from "./matchallPools";
 import {groupsFor} from "./matchallMeaning";
 import type {Equivalence} from "./matchallMeaning";
 
@@ -208,7 +208,7 @@ export function buildRounds(
   const backup=kept.length<remaining?fallback.slice(0,remaining-kept.length):[];
   const topics=[...mandatory,...(backup.length?shuffle([...kept,...backup],rng):kept)];
   const openKeys=new Set(topics.map(t=>normalize(sharedTopicKey(t))));
-  const shuffled=shuffle(pack==="childhood"?source:UNIQUE_TOPICS,rng);
+  const shuffled=shuffle(pack==="childhood"?CHILDHOOD_UNIQUE_TOPICS:UNIQUE_TOPICS,rng);
   const unused=shuffled.filter(topic=>!openKeys.has(normalize(topic)));
   const pools=pack==="childhood"?unused:[...unused,...shuffled.filter(topic=>openKeys.has(normalize(topic)))];
   return [
