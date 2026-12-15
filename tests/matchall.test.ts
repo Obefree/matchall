@@ -524,3 +524,21 @@ test("childhood uniqueness has exactly thirty independent approved topics and op
  assert.equal(rounds.filter(r=>r.mode==="unique").length,10);
  assert.ok(rounds.filter(r=>r.mode==="unique").every(r=>(CHILDHOOD_UNIQUE_TOPICS as readonly string[]).includes(r.topic)));
 });
+
+test("archive captures finalized scores for every round and survives advancing",()=>{
+ let room=createRoom({id:"h",name:"Host"});
+ room=applyAction(room,{type:"join",player:{id:"a",name:"A"}});
+ room={...room,stage:"round",phasePlan:1,rounds:[{topic:"Первый",mode:"match"},{topic:"Второй",mode:"match"}]};
+ for(const id of ["h","a"])room=applyAction(room,{type:"submit",id,roundIndex:0,answers:["Чай","Суп","Сыр"]});
+ assert.equal(room.roundHistory?.[0].results.h.points,3);
+ room=applyAction(room,{type:"point",id:"h",roundIndex:0,playerId:"h",answerIndex:0,award:false});
+ assert.equal(room.roundHistory?.[0].results.h.points,2);
+ room=applyAction(room,{type:"next",id:"h"});
+ assert.deepEqual(room.results,{});
+ assert.equal(room.roundHistory?.[0].results.h.points,2);
+ for(const id of ["h","a"])room=applyAction(room,{type:"submit",id,roundIndex:1,answers:["Чай","Суп","Сыр"]});
+ room=applyAction(room,{type:"next",id:"h"});
+ assert.equal(room.stage,"finished");
+ assert.equal(room.roundHistory?.[1].results.a.points,3);
+ assert.equal(room.totals.h,5);
+});

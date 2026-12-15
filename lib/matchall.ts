@@ -73,6 +73,10 @@ export type Stage = "lobby" | "round" | "results" | "midpoint" | "finished";
 export type Player = { id: string; name: string; startRound?: number };
 export type Round = { topic: string; mode: RoundMode };
 export type MatchConnectionRound = Record<string, string[]>;
+export type RoundArchive = {
+  eligibleIds:string[];
+  results:Record<string,{answers:string[];earned:boolean[];points:number}>;
+};
 export type Room = {
   version: 2; hostId: string; stage: Stage; players: Player[];
   topicPack?: TopicPack;
@@ -89,6 +93,7 @@ export type Room = {
   scoringVersion?: number;
   phasePlan?: 1;
   matchConnections?: MatchConnectionRound[];
+  roundHistory?: Record<number,RoundArchive>;
   revision?: number;
 };
 export function shuffle<T>(input: readonly T[], rng = Math.random): T[] {
@@ -443,5 +448,8 @@ function roundResults(room: Room, submissions: Room["submissions"]): Room {
     matchConnections=[...(matchConnections??[])];
     matchConnections[room.roundIndex]=row;
   }
-  return {...room,stage:"results",submissions,results,totals,scoringVersion:3,matchConnections};
+  const roundHistory={...room.roundHistory,[room.roundIndex]:{
+    eligibleIds:activePlayers(room).map(p=>p.id),results
+  }};
+  return {...room,stage:"results",submissions,results,totals,scoringVersion:3,matchConnections,roundHistory};
 }

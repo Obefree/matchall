@@ -3,6 +3,7 @@ import {useRouter} from "next/router";
 import Link from "next/link";
 import {actInRoom,watchRoom} from "../../lib/matchallStore";
 import MatchConnections from "../../components/MatchConnections";
+import GameReport from "../../components/GameReport";
 import {activePlayers,cleanAnswers,defaultRoundCount,MIN_ROUNDS,MAX_ROUNDS,MAX_UNIQUE_ROUNDS,MAX_TOPIC_LENGTH} from "../../lib/matchall";
 import type {Action,Room,AnswerRef} from "../../lib/matchall";
 import s from "../../styles/MatchAll.module.css";
@@ -234,7 +235,7 @@ export default function Game() {
         {isHost?<button className={s.primary} disabled={pending} onClick={()=>void send({type:"resume",id})}>Начать этап уникальных</button>:<p>Ждём, когда ведущий начнёт второй этап.</p>}
       </>:<>
         <div className={s.kicker}>Итоги партии</div><h1>Кто набрал больше?</h1>
-        <Leaderboard room={room}/>
+        <GameReport room={room} code={code} isHost={isHost}/>
         {!!room.matchConnections?.length&&
           <MatchConnections players={room.players} rounds={room.matchConnections} viewerId={id}/>}
         <Link href="/join" className={s.primary}>Новая игра</Link>

@@ -11,7 +11,7 @@ function idFor(id:string,own:string){return id===own?id:createHash("sha256").upd
 function forPlayer(room:Room,id:string,revision:number):Room {
   const viewKey=(key:string)=>idFor(key,id);
   const map=<T,>(obj:Record<string,T>)=>Object.fromEntries(Object.entries(obj).map(([k,v])=>[viewKey(k),v]));
-  return {...room,pointMerges:undefined,customPicks:undefined,customTopicCount:countCustomTopics(room),revision,hostId:viewKey(room.hostId),players:room.players.map(p=>({...p,id:viewKey(p.id)})),
+  return {...room,roundHistory:room.stage==="finished"?Object.fromEntries(Object.entries(room.roundHistory??{}).map(([index,entry])=>[index,{eligibleIds:entry.eligibleIds.map(viewKey),results:map(Object.fromEntries(Object.entries(entry.results).map(([key,row])=>[key,{...row,answers:id===room.hostId?row.answers:row.answers.map(()=> "")}]))) }])):undefined,pointMerges:undefined,customPicks:undefined,customTopicCount:countCustomTopics(room),revision,hostId:viewKey(room.hostId),players:room.players.map(p=>({...p,id:viewKey(p.id)})),
     offers:room.offers[id]?{[id]:room.offers[id]}:{},
     picks:Object.fromEntries(Object.entries(room.picks).map(([k,v])=>[viewKey(k),k===id?v:"✓"])),
     submissions:Object.fromEntries(Object.keys(room.submissions).map(k=>[viewKey(k),[]])),
