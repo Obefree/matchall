@@ -104,6 +104,12 @@ export default function Game() {
   const activeManual=manual&&room?.stage==="results"&&room.roundIndex===manual.roundIndex?manual:null;
   const selectedAnswers=activeManual?.selected??[];
   const canGroup=selectedAnswers.length>=2&&(round?.mode!=="match"||new Set(selectedAnswers.map(ref=>ref.playerId)).size>=2);
+  const categories=room?.answerCategories??{};
+  const selectedGroups=new Set(selectedAnswers.map(ref=>categories[ref.playerId]?.[ref.answerIndex]).filter(Boolean));
+  const affectedPlayers=Object.entries(categories).filter(([,ids])=>ids.some(category=>selectedGroups.has(category))).length;
+  const single=selectedAnswers.length===1?selectedAnswers[0]:undefined;
+  const singleEarned=!!single&&!!room?.results[single.playerId]?.earned[single.answerIndex];
+  const canAdjustSingle=!!single&&(singleEarned||round?.mode==="unique"||affectedPlayers>=2);
   function toggleAnswer(roundIndex:number,ref:AnswerRef){
     setManual(old=>{
       const selected=old?.roundIndex===roundIndex?old.selected:[];
@@ -113,7 +119,7 @@ export default function Game() {
   }
   const roundConnections=room?.matchConnections?.[room.roundIndex];
   const atHalf=!!room?.phasePlan&&round?.mode==="match"&&room?.rounds[room.roundIndex+1]?.mode==="unique";
-  return <main className={s.shell}>
+  return <main className={s.shell+(room?.stage==="finished"?" "+s.printReport:"")}>
     <header className={s.header}><Link className={s.brand} href="/">MATCH<span>ALL</span></Link>
       {code&&<span className={s.code}>Комната <strong>{code}</strong></span>}
     </header>
@@ -191,13 +197,15 @@ export default function Game() {
         <h1>{round.topic}</h1>
         {waitingForNext&&<p role="status">Ты присоединишься к игре со следующего раунда.</p>}
         {isHost&&<>
-          {!activeManual?<><p>{round.mode==="match"?"Нажми «Добавить ответ», затем отметь совпавшие ответы прямо на карточках. Нажатие на уже зачтённый ответ снимает балл.":"Нажми на ответ, чтобы дать или снять балл. Одинаковые ответы можно объединить."}</p>
+          {!activeManual?<><p>{round.mode==="match"?"Выбери незачтённый ответ и любой ответ из подходящей группы. Все участники этой группы будут связаны автоматически. Снятие балла — отдельной кнопкой.":"Выбери ответы для объединения или один ответ, чтобы отдельно дать или снять балл."}</p>
           <button type="button" className={s.secondary} disabled={pending} onClick={()=>setManual({roundIndex:room.roundIndex,selected:[]})}>{round.mode==="match"?"+ Добавить ответ":"Объединить одинаковые ответы"}</button></>:
           <div className={s.selectionPanel}>
-            <strong>{round.mode==="match"?"Отметь все совпавшие ответы":"Отметь одинаковые ответы"}</strong>
-            <p role="status">Выбрано: {selectedAnswers.length}. {round.mode==="match"?"Нужно минимум два игрока. Один балл каждому за одно совпадение.":"Очки будут пересчитаны по правилам уникальности."}</p>
+            <strong>{round.mode==="match"?"Выбери ответы или целые группы":"Отметь одинаковые ответы"}</strong>
+            <p role="status">Выбрано: {selectedAnswers.length}. {round.mode==="match"?"Достаточно выбрать по одному ответу двух игроков: все ответы их групп объединятся.":"Очки будут пересчитаны по правилам уникальности."}</p>
+            {affectedPlayers>0&&<p role="status">В выбранных категориях: {affectedPlayers} игроков. Подсвечены все связанные ответы.</p>}
             <div className={s.selectionActions}>
               <button type="button" className={s.primary} disabled={pending||!canGroup} onClick={async()=>{if(await send({type:"groupAnswers",id,roundIndex:room.roundIndex,selected:selectedAnswers}))setManual(null);}}>{round.mode==="match"?"Засчитать как один ответ":"Объединить ответы"}</button>
+              {canAdjustSingle&&single&&<button type="button" className={s.secondary} disabled={pending} onClick={async()=>{if(await send({type:"point",id,roundIndex:room.roundIndex,playerId:single.playerId,answerIndex:single.answerIndex,award:!singleEarned}))setManual(null);}}>{singleEarned?"Снять выбранный балл":"Восстановить выбранный балл"}</button>}
               <button type="button" className={s.secondary} disabled={pending} onClick={()=>setManual(null)}>Отмена</button>
             </div>
           </div>}
@@ -207,12 +215,14 @@ export default function Game() {
           return <div key={p.id} className={s.result}><div><strong>{p.name}</strong><b>+{row?.points??0}</b></div>
           {row?<ul className={s.chips}>{row.answers.map((a,i)=>{
             const selected=selectedAnswers.some(ref=>ref.playerId===p.id&&ref.answerIndex===i);
+            const category=categories[p.id]?.[i];
+            const related=!!category&&selectedGroups.has(category);
             return <li className={isHost?s.pointCell:row.earned[i]?s.earned:undefined} key={i}>
-              {isHost?<button type="button" className={(row.earned[i]?s.pointOn:s.pointOff)+(selected?" "+s.pointSelected:"")} disabled={pending}
-                aria-pressed={activeManual?selected:row.earned[i]} aria-label={(activeManual?(selected?"Убрать из выбора":"Выбрать"):row.earned[i]?"Снять балл":"Дать балл")+": "+a+" ("+p.name+")"}
-                onClick={()=>{if(activeManual||round.mode==="match"&&!row.earned[i])toggleAnswer(room.roundIndex,{playerId:p.id,answerIndex:i});else void send({type:"point",id,roundIndex:room.roundIndex,playerId:p.id,answerIndex:i,award:!row.earned[i]});}}>
-                {a}<span aria-hidden="true">{activeManual?(selected?" ✓":" ○"):row.earned[i]?" +1":" +"}{!activeManual&&room.pointOverrides?.[p.id]?.[i]!==undefined?" ✎":""}</span>
-              </button>:<>{a}{row.earned[i]?" +1":""}</>}
+              {isHost?<button type="button" className={(row.earned[i]?s.pointOn:s.pointOff)+(selected?" "+s.pointSelected:related?" "+s.pointRelated:"")} disabled={pending}
+                aria-pressed={selected} aria-label={(selected?"Убрать из выбора":"Выбрать")+": "+a+" ("+p.name+")"}
+                onClick={()=>toggleAnswer(room.roundIndex,{playerId:p.id,answerIndex:i})}>
+                {a}{category&&<small className={s.categoryTag}>Гр. {category}</small>}<span aria-hidden="true">{activeManual?(selected?" ✓":" ○"):row.earned[i]?" +1":" +"}{!activeManual&&room.pointOverrides?.[p.id]?.[i]!==undefined?" ✎":""}</span>
+              </button>:<>{a}{row.earned[i]?" +1":""}{category&&<small className={s.categoryTag}>Гр. {category}</small>}</>}
             </li>;
           })}</ul>:<small>Нет ответа</small>}
           </div>;
@@ -236,9 +246,7 @@ export default function Game() {
       </>:<>
         <div className={s.kicker}>Итоги партии</div><h1>Кто набрал больше?</h1>
         <GameReport room={room} code={code} isHost={isHost}/>
-        {!!room.matchConnections?.length&&
-          <MatchConnections players={room.players} rounds={room.matchConnections} viewerId={id}/>}
-        <Link href="/join" className={s.primary}>Новая игра</Link>
+        <Link href="/join" className={s.primary+" "+s.noPrint}>Новая игра</Link>
       </>}
     </section>
   </main>;

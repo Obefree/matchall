@@ -68,3 +68,6 @@
 .phaseRecap>div+div strong{color:#8af1cf}
 
 .roundSettingsNext{margin-top:16px}
+
+.pointRelated{outline:2px dashed #c9b0ff;outline-offset:1px}.categoryTag{display:inline-block;font-size:.68rem!important;border-radius:4px;padding:1px 5px;background:#1a203b;color:#d9c8ff!important;margin:0 0 0 5px!important;white-space:nowrap;vertical-align:middle}.categoryTag+span{margin-left:5px}
+@media print{.printReport{background:white;color:#111;padding:0}.printReport>.header,.printReport .noPrint,.printReport>.card>.kicker,.printReport>.card>h1{display:none!important}.printReport>.card{background:white;color:#111;padding:0;border:0;box-shadow:none}.printReport .progress{display:none}}

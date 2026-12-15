@@ -21,7 +21,7 @@ export function reportFor(room:Room, merged:Record<string,string>={}){
    const eligible=history?new Set(history.eligibleIds.map(owner)).size:new Set(room.players.filter(p=>(p.startRound??0)<=index).map(p=>owner(p.id))).size;
    return {index:index+1,...round,submitted,eligible,answers,points,rate:answers&&points!==null?points/answers:null,
      pairMatches:round.mode==="match"&&tokens?collectMatchPairs(people,[tokens]).reduce((sum,p)=>sum+p.count,0):null,
-     rows:history?Object.entries(history.results).map(([id,r])=>({player:names.get(owner(id))??"Игрок",profile:room.players.findIndex(p=>p.id===id)+1,...r})):null};
+     rows:history?Object.entries(history.results).map(([id,r])=>({player:names.get(owner(id))??"Игрок",profile:room.players.findIndex(p=>p.id===id)+1,...r,categories:history.categories?.[id]})):null};
  });
  const players=people.map(p=>({id:p.id,name:p.name,points:totals[p.id]??0,
    profiles:room.players.filter(other=>owner(other.id)===p.id).length,

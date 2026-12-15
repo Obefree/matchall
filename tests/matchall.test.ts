@@ -542,3 +542,37 @@ test("archive captures finalized scores for every round and survives advancing",
  assert.equal(room.roundHistory?.[1].results.a.points,3);
  assert.equal(room.totals.h,5);
 });
+
+test("joining chocolate candy to one existing candy joins every player in that category",()=>{
+ let room=createRoom({id:"a",name:"A"});
+ for(const id of ["b","c","d"])room=applyAction(room,{type:"join",player:{id,name:id}});
+ room={...room,stage:"round",phasePlan:1,rounds:[{topic:"Любимые сладости детства",mode:"match"}]};
+ const answers={a:["Конфета","Халва","Пастила"],b:["конфета","Мармелад","Ирис"],c:["Шоколадная конфета","Шоколадная конфета с орехом","Мёд"],d:["шоколадная конфета","Зефир","Леденец"]};
+ for(const [id,values] of Object.entries(answers))room=applyAction(room,{type:"submit",id,roundIndex:0,answers:values});
+ room=applyAction(room,{type:"point",id:"a",roundIndex:0,playerId:"b",answerIndex:0,award:false});
+ const group={type:"groupAnswers" as const,id:"a",roundIndex:0,selected:[{playerId:"a",answerIndex:0},{playerId:"c",answerIndex:0},{playerId:"c",answerIndex:1}]};
+ room=applyAction(room,group);
+ assert.deepEqual(room.totals,{a:1,b:1,c:1,d:1});
+ assert.deepEqual(room.matchConnections?.[0].a,room.matchConnections?.[0].b);
+ assert.deepEqual(room.matchConnections?.[0].b,room.matchConnections?.[0].c);
+ assert.deepEqual(room.matchConnections?.[0].c,room.matchConnections?.[0].d);
+ assert.equal(room.answerCategories?.a[0],room.answerCategories?.c[1]);
+ assert.equal(room.answerCategories?.a[0],room.answerCategories?.d[0]);
+ assert.deepEqual(room.roundHistory?.[0].categories,room.answerCategories);
+ room=applyAction(room,{type:"point",id:"a",roundIndex:0,playerId:"c",answerIndex:1,award:true});
+ assert.equal(room.results.c.points,1);
+ assert.equal(room.results.c.earned[1],true);
+ room=applyAction(room,group);
+ assert.deepEqual(room.totals,{a:1,b:1,c:1,d:1});
+});
+test("legacy pair award attaches to an entire existing category and clears stale overrides",()=>{
+ let room=createRoom({id:"a",name:"A"});
+ for(const id of ["b","c"])room=applyAction(room,{type:"join",player:{id,name:id}});
+ room={...room,stage:"round",phasePlan:1,rounds:[{topic:"Любимые сладости детства",mode:"match"}]};
+ for(const [id,answers] of Object.entries({a:["Конфета","Халва","Пастила"],b:["конфета","Мармелад","Ирис"],c:["Шоколадная конфета","Шоколад","Мёд"]}))room=applyAction(room,{type:"submit",id,roundIndex:0,answers});
+ room=applyAction(room,{type:"point",id:"a",roundIndex:0,playerId:"b",answerIndex:0,award:false});
+ room=applyAction(room,{type:"point",id:"a",roundIndex:0,playerId:"c",answerIndex:0,award:true,partner:{playerId:"a",answerIndex:0}});
+ assert.deepEqual(room.totals,{a:1,b:1,c:1});
+ assert.deepEqual(room.matchConnections?.[0].a,room.matchConnections?.[0].b);
+ assert.deepEqual(room.matchConnections?.[0].b,room.matchConnections?.[0].c);
+});

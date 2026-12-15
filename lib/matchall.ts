@@ -75,6 +75,7 @@ export type Round = { topic: string; mode: RoundMode };
 export type MatchConnectionRound = Record<string, string[]>;
 export type RoundArchive = {
   eligibleIds:string[];
+  categories?:Record<string,string[]>;
   results:Record<string,{answers:string[];earned:boolean[];points:number}>;
 };
 export type Room = {
@@ -94,6 +95,7 @@ export type Room = {
   phasePlan?: 1;
   matchConnections?: MatchConnectionRound[];
   roundHistory?: Record<number,RoundArchive>;
+  answerCategories?: Record<string,string[]>;
   revision?: number;
 };
 export function shuffle<T>(input: readonly T[], rng = Math.random): T[] {
@@ -121,6 +123,18 @@ function answerKeys(topic:string, answers:string[], merges:Equivalence[], curate
   const valueOf=(value:string)=>curated||sharedTopicKey(topic)!==topic?curatedAnswer(topic,value)??value:value;
   const grouped=groupsFor(topic,answers.map(valueOf),merges.map(([a,b])=>[valueOf(a),valueOf(b)]));
   return (answer:string)=>grouped(valueOf(answer));
+}
+// A category is the entire equivalence class, not an individual pair.
+export function categoriesFor(room:Room, submissions=room.submissions):Record<string,string[]>{
+ const round=room.rounds[room.roundIndex];
+ if(!round)return {};
+ const keyOf=answerKeys(round.topic,Object.values(submissions).flat(),[...(room.equivalences??[]),...(room.pointMerges??[])],!!room.phasePlan&&round.mode==="unique");
+ const ids=new Map<string,string>();
+ return Object.fromEntries(Object.entries(submissions).map(([id,answers])=>[id,answers.map(answer=>{
+   const key=keyOf(answer);
+   if(!ids.has(key))ids.set(key,String(ids.size+1));
+   return ids.get(key)!;
+ })]));
 }
 export function scoreRound(submissions: Record<string,string[]>, mode: RoundMode, topic = "", merges: Equivalence[] = [], curated = false): Room["results"] {
   const keyOf=answerKeys(topic,Object.values(submissions).flat(),merges,curated);
@@ -369,8 +383,13 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
         }
         const answers=Object.values(room.submissions).flat();
         const keyOf=answerKeys(room.rounds[room.roundIndex].topic,answers,[...(room.equivalences??[]),...pointMerges]);
+        // Joining a category restores normal scoring for every member, not only
+        // the two clicked players. Old single-answer overrides must not block it.
+        const linked=new Set([keyOf(first),keyOf(second)]);
         if(keyOf(first)!==keyOf(second))pointMerges=[...pointMerges,[first,second]];
-        pointOverrides[partner.playerId]={...prior[partner.playerId],[partner.answerIndex]:true};
+        pointOverrides=Object.fromEntries(Object.entries(prior).map(([pid,overrides])=>[pid,
+          Object.fromEntries(Object.entries(overrides).filter(([index])=>!linked.has(keyOf(room.submissions[pid]?.[Number(index)]??""))))
+        ]).filter(([,overrides])=>Object.keys(overrides).length));
       }
     }
     return recalculateResults({...room,pointOverrides,pointMerges});
@@ -409,7 +428,7 @@ export function applyAction(room: Room, action: Action, rng = Math.random): Room
 }
 
 function advanceRound(room:Room):Room {
-  return {...room,stage:"round",roundIndex:room.roundIndex+1,submissions:{},results:{},equivalences:[],pointOverrides:{},pointMerges:[]};
+  return {...room,stage:"round",roundIndex:room.roundIndex+1,submissions:{},results:{},equivalences:[],pointOverrides:{},pointMerges:[],answerCategories:{}};
 }
 
 export function refreshScoring(room:Room):Room {
@@ -424,32 +443,38 @@ function roundResults(room: Room, submissions: Room["submissions"]): Room {
   const {mode,topic}=room.rounds[room.roundIndex];
   const merges=[...(room.equivalences??[]),...(room.pointMerges??[])];
   const results=scoreRound(submissions,mode,topic,merges,!!room.phasePlan&&mode==="unique");
+  const answerCategories=categoriesFor(room,submissions);
   const totals={...room.totals};
   for(const [id,row] of Object.entries(results)){
     const overrides=room.pointOverrides?.[id];
     if(overrides){
-      row.earned=row.earned.map((earned,i)=>overrides[i]??earned);
-      row.points=row.earned.filter(Boolean).length;
+      // A manual award can choose the credited spelling, but may never award
+      // two points to one player for the same semantic category.
+      const categories=answerCategories[id];
+      const used=new Set<string>();
+      const order=row.answers.map((_,i)=>i).sort((a,b)=>Number(overrides[b]===true)-Number(overrides[a]===true));
+      const earned=row.earned.map(()=>false);
+      for(const i of order){
+        const category=categories[i];
+        if((overrides[i]??row.earned[i])&&!used.has(category)){earned[i]=true;used.add(category);}
+      }
+      row.earned=earned;
+      row.points=earned.filter(Boolean).length;
     }
     totals[id]=(totals[id]??0)+row.points;
   }
   let matchConnections=room.matchConnections;
   if(mode==="match"&&room.phasePlan){
-    const keyOf=answerKeys(topic,Object.values(submissions).flat(),merges);
-    const tokens=new Map<string,string>();
     const row=Object.fromEntries(Object.entries(submissions).map(([id,answers])=>{
-      const keys=[...new Set(answers.filter((_,i)=>results[id].earned[i]).map(keyOf))];
+      const keys=[...new Set(answerCategories[id].filter((_,i)=>results[id].earned[i]))];
       // The empty token marks a player who submitted but earned no eligible matches.
-      return [id,keys.length?keys.map(key=>{
-        if(!tokens.has(key))tokens.set(key,String(tokens.size));
-        return tokens.get(key)!;
-      }):[""]];
+      return [id,keys.length?keys:[""]];
     }));
     matchConnections=[...(matchConnections??[])];
     matchConnections[room.roundIndex]=row;
   }
   const roundHistory={...room.roundHistory,[room.roundIndex]:{
-    eligibleIds:activePlayers(room).map(p=>p.id),results
+    eligibleIds:activePlayers(room).map(p=>p.id),results,categories:answerCategories
   }};
-  return {...room,stage:"results",submissions,results,totals,scoringVersion:3,matchConnections,roundHistory};
+  return {...room,stage:"results",submissions,results,totals,scoringVersion:3,matchConnections,roundHistory,answerCategories};
 }
